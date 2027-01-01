@@ -20,7 +20,7 @@
 
 - **Useful default info** — CPU load and usage, memory and swap, disk and inode usage, distro EOL dates (including extra paid support), IP addresses, uptime, etc.
 - **Shows problems only when there are any** — Pending security updates, required reboot, OOM kills, failed systemd units, unsynchronized clock, other logged-in users, and processes using dangerous levels of CPU/I/O/RAM.
-- **Semantic colors** — 🔴red → problem, 🟡yellow → warning, 🟢 reen → OK.
+- **Semantic colors** — 🔴 red → problem, 🟡 yellow → warning, 🟢 green → OK.
 - **Fast** — Native binary that generates all rows concurrently.
 - **Never blocks your login** — Each row has a 1s timeout (configurable); slow checks (e.g., due to broken DNS) are shown as `timed out` instead of hanging SSH.
 - **Customizable** — Reorder or remove rows, adjust thresholds, and add rows with the output of your own commands.
