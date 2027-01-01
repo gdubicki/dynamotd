@@ -8,7 +8,7 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/gdubicki/dynamotd/dynamotd"
-	_ "github.com/gdubicki/dynamotd/plugins"
+	"github.com/gdubicki/dynamotd/plugins"
 )
 
 // set during the build
@@ -44,6 +44,8 @@ Options:
 	case "install", "uninstall":
 		exitOnError(runInstallCommand(command, flag.Args()[1:]))
 		return
+	case plugins.RefreshUpdatesCommand:
+		os.Exit(plugins.RefreshUpdates())
 	default:
 		exitOnError(fmt.Errorf("unknown command: %s, see: dynamotd -help", command))
 	}

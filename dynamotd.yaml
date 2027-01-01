@@ -9,6 +9,7 @@
 # to not ask icanhazip.com for the external IP on every login:
 #   - ip:
 #       external: false
+# to not check for the pending updates, remove the "updates" row
 # to show the output of a custom command:
 #   - command:
 #       label: Containers
@@ -23,6 +24,7 @@ rows:
   - uptime
   - reboot
   - distro
+  - updates
   -
   - users
   -

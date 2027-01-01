@@ -29,6 +29,7 @@ var defaultRows = rowConfigs(
 	"uptime",
 	"reboot",
 	"distro",
+	"updates",
 	"",
 	"users",
 	"",
