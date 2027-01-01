@@ -99,3 +99,41 @@ func TestDiskSpaceSettingsValidation(t *testing.T) {
 	settings.Inodes = dynamotd.Thresholds{Warning: 95, Critical: 90}
 	assert.ErrorContains(t, settings.Validate(), "inodes: warning threshold")
 }
+
+func TestDiskSpaceMacOS(t *testing.T) {
+	partitions := []disk.PartitionStat{
+		{Device: "/dev/disk3s1s1", Mountpoint: "/", Fstype: "apfs", Opts: []string{"ro"}},
+		{Device: "/dev/disk3s6", Mountpoint: "/System/Volumes/VM", Fstype: "apfs"},
+		{Device: "/dev/disk3s5", Mountpoint: "/System/Volumes/Data", Fstype: "apfs"},
+		// another disk
+		{Device: "/dev/disk30s1", Mountpoint: "/Volumes/Backup", Fstype: "apfs"},
+	}
+	const total = 3996329328640
+	usages := func(free uint64) map[string]disk.UsageStat {
+		return map[string]disk.UsageStat{
+			"/":                    {Fstype: "apfs", Total: total, Free: free, Used: 19287535616, UsedPercent: 0.7},
+			"/System/Volumes/VM":   {Fstype: "apfs", Total: total, Free: free, Used: 20480},
+			"/System/Volumes/Data": {Fstype: "apfs", Total: total, Free: free, Used: 1022161866752, UsedPercent: 25.9},
+			"/Volumes/Backup":      {Fstype: "apfs", Total: 100, Free: 5, Used: 95, UsedPercent: 95},
+		}
+	}
+
+	// the space used by all the volumes in the container, not just by the system one
+	mockDisks(t, partitions, usages(2930672762880))
+	rows := DiskSpace(context.Background(), defaultDiskSpaceSettings)
+	assert.Equal(t, []string{"Disk space (/)", "Disk space (/Volumes/Backup)"}, labels(rows))
+	assert.Equal(t, "992.48 GiB of 4 TiB disk space used (27%)", rows[0].Value.String())
+
+	// the other volumes in the same container are not shown even if it's almost full
+	mockDisks(t, partitions, usages(total/20))
+	rows = DiskSpace(context.Background(), defaultDiskSpaceSettings)
+	assert.Equal(t, []string{"Disk space (/)", "Disk space (/Volumes/Backup)"}, labels(rows))
+	assert.Equal(t, dynamotd.ValueCriticalColor, rows[0].Value.Parts()[0].Color)
+}
+
+func TestFormatTotalSpace(t *testing.T) {
+	const gib = 1 << 30
+	assert.Equal(t, "7 GiB", formatTotalSpace(6.5*gib))
+	assert.Equal(t, "100 GiB", formatTotalSpace(100*gib))
+	assert.Equal(t, "4 TiB", formatTotalSpace(4096*gib))
+}
