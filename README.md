@@ -1,6 +1,6 @@
-# Dynamotd
+# 🚥 dynamotd
 
-🚥 [MOTD](https://en.wikipedia.org/wiki/Motd_(Unix)) for your servers that shows what you need, with semantic colors
+[MOTD](https://en.wikipedia.org/wiki/Motd_(Unix)) for your servers that shows what you need, with semantic colors
 
 [![Latest Release](https://img.shields.io/github/v/release/gdubicki/dynamotd)](https://github.com/gdubicki/dynamotd/releases/latest)
 [![Release Date](https://img.shields.io/github/release-date/gdubicki/dynamotd?display_date=published_at)](https://github.com/gdubicki/dynamotd/releases/latest)
