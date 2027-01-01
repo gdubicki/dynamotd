@@ -37,6 +37,7 @@ var defaultRows = rowConfigs(
 	"cpu",
 	"topprocesses",
 	"memory",
+	"temperature",
 	"oomkills",
 	"diskspace",
 	"",

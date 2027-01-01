@@ -104,6 +104,7 @@ Use these row types in the `rows` list. For rows with thresholds, `warning` turn
 | `load` | 1/5/15m load averages and CPU core count | `warning: 0.9`, `critical: 1.1` (per core) |
 | `cpu` | CPU busy % (`user`/`kernel`), plus `iowait` and VM `steal` when above `show` (Linux only) | `warning: 85`, `critical: 95` (% busy, when load is high)<br>`iowait: {show: 5, warning: 10, critical: 25}` (%)<br>`steal: {show: 2, warning: 5, critical: 15}` (%) |
 | `memory` | RAM usage, and swap usage if swap exists¹ | `warning: 90`, `critical: 95` (% RAM)<br>`swap: {warning: 50, critical: 80}` (% swap) |
+| `temperature` | Hottest CPU and disk temperatures — only when a sensor reaches its threshold; uses sensor limits when available unless custom `warning`/`critical` are set | `warning: 80`, `critical: 90` (°C), `always: false` |
 | `oomkills` | Processes killed by the OOM killer since boot — only if any² | — |
 | `topprocesses` | Top CPU, disk I/O (Linux only), and RAM processes — only when there is a problem ([details](#top-processes)) | `load: 0.9` (per core)<br>`cpu: {warning: 85, critical: 95}` (%)<br>`io: {warning: 10, critical: 25}` (%)<br>`memory: 90` (%)<br>`oom: {warning: 90, critical: 95}` (%)<br>`count: 3`, `always: false` |
 | `diskspace` | Space usage of `/` and any writable filesystem reaching the space or inode warning threshold (inodes shown only when ≥ warning) | `warning: 75`, `critical: 90` (% space)<br>`inodes: {warning: 75, critical: 90}` (% inodes)<br>`always: ["/"]`<br>`others: true` (include other filesystems) |

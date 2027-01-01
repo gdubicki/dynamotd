@@ -32,6 +32,7 @@ rows:
   - cpu
   - topprocesses
   - memory
+  - temperature
   - oomkills
   - diskspace
   -
