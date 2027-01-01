@@ -152,7 +152,7 @@ func OOMKills(_ context.Context, _ dynamotd.NoSettings) []dynamotd.Row {
 }
 
 func formatOOMTime(t time.Time) string {
-	return t.Local().Format("2006-01-02 15:04")
+	return dynamotd.FormatMinutes(t.Local())
 }
 
 // ago returns a rough, human-readable description of how long ago something happened.

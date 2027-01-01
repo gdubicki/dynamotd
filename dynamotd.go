@@ -86,6 +86,9 @@ func run(configPath string, checkOnly bool) error {
 		return nil
 	}
 
+	if err := dynamotd.SetDateFormat(cfg.DateFormat); err != nil {
+		return err
+	}
 	dynamotd.Print(dynamotd.Generate(rowTypes, cfg.Timeout))
 	return nil
 }

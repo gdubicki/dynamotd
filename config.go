@@ -59,10 +59,12 @@ type config struct {
 	Path    string
 	Rows    []dynamotd.RowConfig
 	Timeout time.Duration
+	// DateFormat is the name of the format of the dates, see dynamotd.SetDateFormat
+	DateFormat string
 }
 
 func defaultConfig() config {
-	return config{Rows: defaultRows, Timeout: defaultTimeout}
+	return config{Rows: defaultRows, Timeout: defaultTimeout, DateFormat: dynamotd.DefaultDateFormat}
 }
 
 // configPaths returns the locations of the config file, in the order they are searched.
@@ -137,8 +139,9 @@ func checkConfigFileIsSecure(path string) error {
 func parseConfig(data []byte, path string) (config, error) {
 	var raw struct {
 		// nodes, as the rows can be strings, nulls (empty lines) or maps (with settings)
-		Rows    *[]yaml.Node   `yaml:"rows"`
-		Timeout *time.Duration `yaml:"timeout"`
+		Rows       *[]yaml.Node   `yaml:"rows"`
+		Timeout    *time.Duration `yaml:"timeout"`
+		DateFormat *string        `yaml:"date_format"`
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	// report typos in the keys
@@ -155,6 +158,13 @@ func parseConfig(data []byte, path string) (config, error) {
 			return config{}, fmt.Errorf("error in config file %s: timeout must be positive", path)
 		}
 		cfg.Timeout = *raw.Timeout
+	}
+
+	if raw.DateFormat != nil {
+		if err := dynamotd.CheckDateFormat(*raw.DateFormat); err != nil {
+			return config{}, fmt.Errorf("error in config file %s: %w", path, err)
+		}
+		cfg.DateFormat = *raw.DateFormat
 	}
 
 	// nil means no "rows" key at all, so use the defaults
