@@ -67,7 +67,7 @@ func readIO() (readings map[int32]ioReading, incomplete bool) {
 		if !ok {
 			continue
 		}
-		reading := ioReading{bytes: bytes, at: time.Now()}
+		reading := ioReading{bytes: bytes, at: now()}
 		if content, err := os.ReadFile(procFile(pid, "stat")); err == nil {
 			stat, _ := parseProcessStat(string(content))
 			reading.parent = stat.parent

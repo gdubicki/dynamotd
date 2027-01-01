@@ -15,6 +15,7 @@ const gib = 1024 * 1024 * 1024
 func mockMemory(t *testing.T, memory mem.VirtualMemoryStat, swap mem.SwapMemoryStat) {
 	origMemory, origSwap := getVirtualMemory, getSwap
 	t.Cleanup(func() { getVirtualMemory, getSwap = origMemory, origSwap })
+	mockMemoryBlocks(t, "", 0, "")
 
 	getVirtualMemory = func(context.Context) (*mem.VirtualMemoryStat, error) { return &memory, nil }
 	getSwap = func(context.Context) (*mem.SwapMemoryStat, error) { return &swap, nil }
