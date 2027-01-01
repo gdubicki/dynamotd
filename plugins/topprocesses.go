@@ -234,9 +234,15 @@ func TopProcesses(ctx context.Context, settings topProcessesSettings) []dynamotd
 		}
 		// the ones shown as "0%" are not interesting
 		active := slices.DeleteFunc(slices.Clone(samples), func(s processSample) bool { return s.cpuPercent < 0.5 })
-		rows = append(rows, topProcessesRow("Top CPU", active, settings.Count, usageColor,
+		cpuRow := topProcessesRow("Top CPU", active, settings.Count, usageColor,
 			func(s processSample) float64 { return s.cpuPercent },
-			func(s processSample) string { return fmt.Sprintf("%.0f%%", s.cpuPercent) }))
+			func(s processSample) string { return fmt.Sprintf("%.0f%%", s.cpuPercent) })
+		if len(active) > 0 {
+			// otherwise it's not clear how much f.e. 312% is, as the CPU usage row shows the % of all the cores
+			total := dynamotd.ValueDescription(fmt.Sprintf(" (of %d%%)", getCPUCount()*100))
+			cpuRow.Value = dynamotd.ToColorText(append(cpuRow.Value.Parts(), total)...)
+		}
+		rows = append(rows, cpuRow)
 	}
 	if showMemory {
 		var free uint64

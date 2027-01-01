@@ -94,6 +94,8 @@ It is not used for the MOTD shown by PAM on login though, as dynamotd runs as ro
 
 ### Top processes
 
+The CPU usage of the processes is in % of a single core, like in `top`, so the row ends with how much all the cores are, f.e. "(of 400%)" for 4 of them.
+
 The processes using the most CPU are shown in yellow when all the cores together are at least 85% busy, and in red from 95%. That applies only to the ones using at least 25% of all the cores, and only if the load is high too (`load`, per core), as a short spike is not a problem.
 
 The processes using the most RAM are shown in yellow when they are close to running out of memory, and in red when they are very close to it. It's calculated as `used / (used + available RAM + free swap)`, where `used` is the RAM and swap used by the process. So 90% means that the process would run out of memory if it grew by about 11%, and 95% - by about 5%. Lower limits set for a service or a container are not taken into account.

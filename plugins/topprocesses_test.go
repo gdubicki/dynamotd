@@ -63,7 +63,7 @@ func TestTopProcessesHighLoad(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.True(t, *measuredCPU)
 	assert.Equal(t, "Top CPU", rows[0].Label.String())
-	assert.Equal(t, "java (100) 180%, postgres (200) 25%, nginx (300) 5%", rows[0].Value.String())
+	assert.Equal(t, "java (100) 180%, postgres (200) 25%, nginx (300) 5% (of 400%)", rows[0].Value.String())
 }
 
 func TestTopProcessesHighMemory(t *testing.T) {
