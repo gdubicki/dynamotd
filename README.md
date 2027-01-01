@@ -42,7 +42,7 @@ Or at least compare its checksum with the `checksums.txt` file from the same rel
 
 The Linux binaries are static, so they work on any distro. Alternatively, install the `.deb` or `.rpm` package from the [latest release](https://github.com/gdubicki/dynamotd/releases/latest) - it installs the binary as `/usr/bin/dynamotd` and the example config as `/etc/dynamotd.yaml`.
 
-2. (Optionally) Configure with `/etc/dynamotd.yaml` file (or `~/.dynamotd/dynamotd.yaml` - the first one found is used, or any file passed with `-config`). See the example config in [dynamotd.yaml](./dynamotd.yaml).
+2. (Optionally) Configure with `/etc/dynamotd.yaml` file, or any file passed with `-config`. See the example config in [dynamotd.yaml](./dynamotd.yaml). For a config of a single user see [below](#per-user-config).
 
 3. Make it shown on login:
 
@@ -73,6 +73,12 @@ TODO: expand this section as more cases are identified.
 See the example config in [dynamotd.yaml](./dynamotd.yaml).
 
 After changing the config, check it with `dynamotd -check`.
+
+### Per-user config
+
+If you have your own `~/.dynamotd/dynamotd.yaml`, then it is used instead of `/etc/dynamotd.yaml` when you run `dynamotd` yourself.
+
+It is not used for the MOTD shown by PAM on login though, as dynamotd runs as root then. To see your own one on login, add `dynamotd` to your shell's login file, f.e. `~/.profile`. The global MOTD will still be shown before it, unless it's disabled.
 
 ### Row types
 

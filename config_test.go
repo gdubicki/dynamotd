@@ -33,6 +33,24 @@ func TestParseConfigErrors(t *testing.T) {
 	assert.ErrorContains(t, err, "error in config file test.yaml")
 }
 
+func TestConfigPaths(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	userPath := filepath.Join(home, ".dynamotd", configFileName)
+	assert.Equal(t, []string{userPath, "/etc/dynamotd.yaml"}, configPaths())
+
+	// the user's config is used even if there is a global one
+	require.NoError(t, os.Mkdir(filepath.Dir(userPath), 0o700))
+	require.NoError(t, os.WriteFile(userPath, []byte("rows: [timestamp]\n"), 0o600))
+	cfg, err := loadConfig("")
+	require.NoError(t, err)
+	assert.Equal(t, userPath, cfg.Path)
+
+	// f.e. when run by pam_motd
+	t.Setenv("HOME", "")
+	assert.Equal(t, []string{"/etc/dynamotd.yaml"}, configPaths())
+}
+
 // the example config in the repo should be the same as the defaults, as it says
 func TestExampleConfigMatchesDefaults(t *testing.T) {
 	data, err := os.ReadFile(configFileName)

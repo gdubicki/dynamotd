@@ -65,13 +65,14 @@ func defaultConfig() config {
 }
 
 // configPaths returns the locations of the config file, in the order they are searched.
+// The user's one is first, so that it can override the global one, which the packages install.
 // The current directory is deliberately not one of them, as this app usually runs as root.
 func configPaths() []string {
-	paths := []string{filepath.Join("/etc", configFileName)}
+	var paths []string
 	if home, err := os.UserHomeDir(); err == nil {
 		paths = append(paths, filepath.Join(home, ".dynamotd", configFileName))
 	}
-	return paths
+	return append(paths, filepath.Join("/etc", configFileName))
 }
 
 // loadConfig reads the config file from the given path, or if it's empty - the first config file found
