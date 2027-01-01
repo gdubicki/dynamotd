@@ -49,6 +49,21 @@ type processSample struct {
 	rss        uint64
 }
 
+// cpuReading is the CPU time used by a process since its start, in seconds, and when it was read.
+type cpuReading struct {
+	cpuTime float64
+	at      time.Time
+}
+
+// cpuPercentBetween returns the CPU usage like in top - it's the % of a single CPU core, so it can be more than 100%.
+func cpuPercentBetween(before, after cpuReading) float64 {
+	elapsed := after.at.Sub(before.at).Seconds()
+	if elapsed <= 0 {
+		return 0
+	}
+	return (after.cpuTime - before.cpuTime) / elapsed * 100
+}
+
 // for mocking in tests
 var getLoadPerCore = func(ctx context.Context) (float64, error) {
 	avg, err := load.AvgWithContext(ctx)
@@ -73,20 +88,21 @@ var sampleProcesses = func(ctx context.Context, measureCPU bool) ([]processSampl
 		return nil, err
 	}
 
-	cpuTime := func(p *process.Process) (float64, bool) {
+	// each reading has its own time, as on a slow CPU reading all the processes takes long enough
+	// to make the CPU usage of the ones read last too high
+	readCPU := func(p *process.Process) (cpuReading, bool) {
 		times, err := p.TimesWithContext(ctx)
 		if err != nil {
-			return 0, false
+			return cpuReading{}, false
 		}
-		return times.User + times.System, true
+		return cpuReading{cpuTime: times.User + times.System, at: time.Now()}, true
 	}
 
-	cpuTimesBefore := map[int32]float64{}
-	start := time.Now()
+	readingsBefore := map[int32]cpuReading{}
 	if measureCPU {
 		for _, p := range processes {
-			if t, ok := cpuTime(p); ok {
-				cpuTimesBefore[p.Pid] = t
+			if reading, ok := readCPU(p); ok {
+				readingsBefore[p.Pid] = reading
 			}
 		}
 		select {
@@ -95,7 +111,6 @@ var sampleProcesses = func(ctx context.Context, measureCPU bool) ([]processSampl
 			return nil, ctx.Err()
 		}
 	}
-	elapsed := time.Since(start).Seconds()
 
 	var samples []processSample
 	for _, p := range processes {
@@ -109,10 +124,9 @@ var sampleProcesses = func(ctx context.Context, measureCPU bool) ([]processSampl
 			continue
 		}
 		sample := processSample{pid: p.Pid, name: name, rss: memoryInfo.RSS}
-		if before, ok := cpuTimesBefore[p.Pid]; ok {
-			if after, ok := cpuTime(p); ok {
-				// like in top, it's the % of a single CPU core, so it can be more than 100%
-				sample.cpuPercent = (after - before) / elapsed * 100
+		if before, ok := readingsBefore[p.Pid]; ok {
+			if after, ok := readCPU(p); ok {
+				sample.cpuPercent = cpuPercentBetween(before, after)
 			}
 		}
 		samples = append(samples, sample)

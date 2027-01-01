@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,4 +72,13 @@ func TestTopProcessesAlways(t *testing.T) {
 
 func TestTopProcessesSettingsValidation(t *testing.T) {
 	assert.ErrorContains(t, topProcessesSettings{Count: 0}.Validate(), "count must be at least 1")
+}
+
+func TestCPUPercentBetween(t *testing.T) {
+	start := time.Now()
+	before := cpuReading{cpuTime: 10, at: start}
+
+	assert.InDelta(t, 100, cpuPercentBetween(before, cpuReading{cpuTime: 10.36, at: start.Add(360 * time.Millisecond)}), 0.01)
+	assert.InDelta(t, 200, cpuPercentBetween(before, cpuReading{cpuTime: 10.5, at: start.Add(250 * time.Millisecond)}), 0.01)
+	assert.Zero(t, cpuPercentBetween(before, before))
 }
