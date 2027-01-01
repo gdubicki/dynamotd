@@ -12,16 +12,16 @@
 
 <img src="./screenshot-all-good.png" width="760" alt="Dynamotd output on a server without problems">
 
-**Server with problems** — warnings are shown in yellow, problems in red, and some rows appear only when needed:
+**Server with problems** — warnings are shown in 🟡yellow, problems in 🔴red, and some rows appear only when needed:
 
 <img src="./screenshot-all-problems.png" width="885" alt="Dynamotd output on a server with multiple problems">
 
 ## Features
 
-- **Useful default info** — CPU load and usage (including I/O wait and VM steal), memory and swap, disk and inode usage, distro EOL dates (including Ubuntu Pro ESM, Debian ELTS, RHEL ELS, and SLES LTSS), IP addresses, and uptime.
-- **Shows problems only when there are any** — Pending security updates, required reboot, failed systemd units, OOM kills, unsynchronized clock, other logged-in users, and top CPU/I/O/RAM processes.
-- **Semantic colors** — 🔴 red → problem, 🟡 yellow → warning, 🟢 green → OK.
-- **Fast** — Native Go binary that generates all rows concurrently.
+- **Useful default info** — CPU load and usage, memory and swap, disk and inode usage, distro EOL dates (including extra paid support), IP addresses, uptime, etc.
+- **Shows problems only when there are any** — Pending security updates, required reboot, OOM kills, failed systemd units, unsynchronized clock, other logged-in users, and processes using dangerous levels of CPU/I/O/RAM.
+- **Semantic colors** — 🔴red → problem, 🟡yellow → warning, 🟢 reen → OK.
+- **Fast** — Native binary that generates all rows concurrently.
 - **Never blocks your login** — Each row has a 1s timeout (configurable); slow checks (e.g., due to broken DNS) are shown as `timed out` instead of hanging SSH.
 - **Customizable** — Reorder or remove rows, adjust thresholds, and add rows with the output of your own commands.
 - **Easy to install and remove** — Install script, static Linux binaries, and `.deb` / `.rpm` packages.
