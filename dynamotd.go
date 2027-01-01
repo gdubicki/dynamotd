@@ -67,17 +67,11 @@ func exitOnError(err error) {
 }
 
 func run(configPath string, checkOnly bool) error {
-	cfg, err := loadConfig(configPath)
-	if err != nil {
-		return err
-	}
-
-	rowTypes, err := dynamotd.Lookup(cfg.Rows)
-	if err != nil {
-		return err
-	}
-
+	cfg, rowTypes, err := loadRowTypes(configPath)
 	if checkOnly {
+		if err != nil {
+			return err
+		}
 		if cfg.Path == "" {
 			fmt.Println("No config file found, the defaults are OK.")
 		} else {
@@ -86,9 +80,43 @@ func run(configPath string, checkOnly bool) error {
 		return nil
 	}
 
+	// a mistake in the config shouldn't leave the user without the MOTD
+	var configIssue []dynamotd.Row
+	if err != nil {
+		configIssue = []dynamotd.Row{configIssueRow(err), {}}
+		cfg = fallbackConfig()
+		if rowTypes, err = dynamotd.Lookup(cfg.Rows); err != nil {
+			return err
+		}
+	}
+
 	if err := dynamotd.SetDateFormat(cfg.DateFormat); err != nil {
 		return err
 	}
-	dynamotd.Print(dynamotd.Generate(rowTypes, cfg.Timeout))
+	dynamotd.Print(append(configIssue, dynamotd.Generate(rowTypes, cfg.Timeout)...))
 	return nil
+}
+
+func loadRowTypes(configPath string) (config, []dynamotd.RowType, error) {
+	cfg, err := loadConfig(configPath)
+	if err != nil {
+		return config{}, nil, err
+	}
+	rowTypes, err := dynamotd.Lookup(cfg.Rows)
+	if err != nil {
+		return config{}, nil, fmt.Errorf("error in config file %s: %w", cfg.Path, err)
+	}
+	return cfg, rowTypes, nil
+}
+
+func configIssueRow(err error) dynamotd.Row {
+	// the YAML errors have multiple lines
+	message := strings.Join(strings.Fields(err.Error()), " ")
+	return dynamotd.Row{
+		Label: dynamotd.SingleColorLabel("Config"),
+		Value: dynamotd.ToColorText(
+			dynamotd.ValueCritical(message),
+			dynamotd.ValueDescription(" - using the defaults, without network requests"),
+		),
+	}
 }

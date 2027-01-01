@@ -67,6 +67,26 @@ func defaultConfig() config {
 	return config{Rows: defaultRows, Timeout: defaultTimeout, DateFormat: dynamotd.DefaultDateFormat}
 }
 
+// fallbackConfig is used when there is an issue with the config file. It's the default one, but without network
+// requests, as they may have been disabled in that file.
+func fallbackConfig() config {
+	cfg := defaultConfig()
+	cfg.Rows = nil
+	for _, row := range defaultRows {
+		switch row.Name {
+		case "ip":
+			row.Settings = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{
+				{Kind: yaml.ScalarNode, Tag: "!!str", Value: "external"},
+				{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"},
+			}}
+		case "distro":
+			continue
+		}
+		cfg.Rows = append(cfg.Rows, row)
+	}
+	return cfg
+}
+
 // configPaths returns the locations of the config file, in the order they are searched.
 // The user's one is first, so that it can override the global one, which the packages install.
 // The current directory is deliberately not one of them, as this app usually runs as root.
