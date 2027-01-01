@@ -95,8 +95,11 @@ func fakeProcess(t *testing.T, pid, parent int, flags uint, bytes int, states ..
 }
 
 func TestSampleIO(t *testing.T) {
-	origPath, origName := procPath, getProcessName
-	t.Cleanup(func() { procPath, getProcessName = origPath, origName })
+	origPath, origName, origNow := procPath, getProcessName, now
+	t.Cleanup(func() { procPath, getProcessName, now = origPath, origName, origNow })
+	// not the real one, as on a slow machine creating the files below takes long enough to change the results
+	currentTime := time.Date(2026, 10, 27, 22, 30, 0, 0, time.UTC)
+	now = func() time.Time { return currentTime }
 	procPath = t.TempDir()
 	getProcessName = func(_ context.Context, pid int32) (string, error) { return fmt.Sprintf("process%d", pid), nil }
 	require.NoError(t, os.MkdirAll(filepath.Join(procPath, "sys"), 0o755))
@@ -118,10 +121,7 @@ func TestSampleIO(t *testing.T) {
 	before, incomplete := readIO()
 	require.False(t, incomplete)
 	require.Len(t, before, 8)
-	for pid, reading := range before {
-		reading.at = reading.at.Add(-time.Second)
-		before[pid] = reading
-	}
+	currentTime = currentTime.Add(time.Second)
 	create(mebibyte)
 	// started in the meantime, so it's not known when it has read that
 	fakeProcess(t, 1000080, 1, 0, mebibyte, "S")
@@ -134,8 +134,8 @@ func TestSampleIO(t *testing.T) {
 		names = append(names, sample.name)
 	}
 	require.Equal(t, []string{"process1000030", "process1000020", "process1000040", "process1000050"}, names)
-	assert.InDelta(t, 20*mebibyte, samples[0].bytesPerSecond, 2*mebibyte)
-	assert.InDelta(t, 2*mebibyte, samples[1].bytesPerSecond, 0.2*mebibyte)
+	assert.InDelta(t, 20*mebibyte, samples[0].bytesPerSecond, 1)
+	assert.InDelta(t, 2*mebibyte, samples[1].bytesPerSecond, 1)
 	assert.Zero(t, samples[2].bytesPerSecond)
 	assert.Zero(t, samples[3].bytesPerSecond)
 }
