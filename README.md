@@ -1,8 +1,6 @@
 # Dynamotd
 
-This app provides a [MOTD (Message Of The Day)](https://en.wikipedia.org/wiki/Motd_(Unix)) optimized to show the info you actually need.
-
-It focuses on being easy to understand and helping you troubleshoot server issues.   
+🚥 [MOTD](https://en.wikipedia.org/wiki/Motd_(Unix)) for your servers that shows what you need, with semantic colors
 
 ## Screenshots
 
