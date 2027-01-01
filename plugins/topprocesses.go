@@ -25,6 +25,8 @@ type topProcessesSettings struct {
 	Load float64 `yaml:"load"`
 	// thresholds for how busy all the CPU cores together are, in %, used only when the load is high
 	CPU dynamotd.Thresholds `yaml:"cpu"`
+	// thresholds for the time all the CPU cores together spent waiting for the disk, in %
+	IO dynamotd.Thresholds `yaml:"io"`
 	// the memory usage is high when the RAM usage of the whole system reaches this, in %
 	Memory float64 `yaml:"memory"`
 	// thresholds for how close a process is to running out of memory, in % of the most it could use
@@ -40,6 +42,9 @@ func (settings topProcessesSettings) Validate() error {
 	if err := settings.CPU.Validate(); err != nil {
 		return fmt.Errorf("cpu: %w", err)
 	}
+	if err := settings.IO.Validate(); err != nil {
+		return fmt.Errorf("io: %w", err)
+	}
 	if err := settings.OOM.Validate(); err != nil {
 		return fmt.Errorf("oom: %w", err)
 	}
@@ -53,6 +58,7 @@ func init() {
 var defaultTopProcessesSettings = topProcessesSettings{
 	Load:   highLoadPerCore,
 	CPU:    defaultCPUBusyThresholds,
+	IO:     defaultIOWaitThresholds,
 	Memory: 90,
 	OOM:    dynamotd.Thresholds{Warning: 90, Critical: 95},
 	Count:  3,
@@ -193,7 +199,8 @@ var sampleProcesses = func(ctx context.Context, measureCPU bool) ([]processSampl
 }
 
 // TopProcesses shows the processes using the most CPU when all the cores are busy, and the most memory when
-// its usage is high. The ones that are likely the cause
+// its usage is high. On Linux it shows also the ones using the disks the most when much time is spent waiting
+// for them. The ones that are likely the cause
 // of all the CPU cores being busy, and the ones that are close to running out of memory, are shown as warnings
 // or critical.
 func TopProcesses(ctx context.Context, settings topProcessesSettings) []dynamotd.Row {
@@ -218,29 +225,53 @@ func TopProcesses(ctx context.Context, settings topProcessesSettings) []dynamotd
 
 	// if the load is high, then it's not known yet if it's because of the CPU
 	measureCPU, showMemory := settings.Always || highLoad, settings.Always || highMemory
-	if !measureCPU && !showMemory {
+	// it's not known yet if there are problems with the disks either, as they don't have to make the load high
+	measureIO := showIOWaitAndSteal
+	if !measureCPU && !measureIO && !showMemory {
 		return nil
 	}
 
 	// measured at the same time as the usage of the processes
-	busyColor := make(chan color.Attribute, 1)
+	type measurement struct {
+		busyColor color.Attribute
+		ioRow     []dynamotd.Row
+	}
+	measured := make(chan measurement, 1)
 	go func() {
-		if !highLoad {
-			busyColor <- dynamotd.ValueNeutralColor
+		result := measurement{busyColor: dynamotd.ValueNeutralColor}
+		defer func() { measured <- result }()
+		if !highLoad && !measureIO {
 			return
 		}
-		busyColor <- getBusyColor(ctx, settings.CPU)
+		var ioBefore map[int32]ioReading
+		if measureIO {
+			ioBefore, _ = readIO()
+		}
+		shares, err := measureCPUShares(ctx)
+		if err != nil {
+			return
+		}
+		if highLoad {
+			result.busyColor = shares.busyColor(settings.CPU)
+		}
+		if measureIO {
+			result.ioRow = topIO(ctx, settings, ioBefore, shares.ioWait)
+		}
 	}()
 
-	samples, err := sampleProcesses(ctx, measureCPU)
-	if err != nil {
-		return []dynamotd.Row{dynamotd.ErrorRow(topProcessesLabel, fmt.Errorf("error getting processes: %w", err))}
+	var samples []processSample
+	if measureCPU || showMemory {
+		samples, err = sampleProcesses(ctx, measureCPU)
+		if err != nil {
+			return []dynamotd.Row{dynamotd.ErrorRow(topProcessesLabel, fmt.Errorf("error getting processes: %w", err))}
+		}
 	}
 
 	var rows []dynamotd.Row
 	// the load can be high also because of waiting for the disk, and then the top processes by CPU usage
 	// have nothing to do with it
-	if culpritColor := <-busyColor; settings.Always || culpritColor != dynamotd.ValueNeutralColor {
+	current := <-measured
+	if culpritColor := current.busyColor; settings.Always || culpritColor != dynamotd.ValueNeutralColor {
 		usageColor := func(s processSample) color.Attribute {
 			if s.cpuPercent/float64(getCPUCount()) >= cpuCulpritShare {
 				return culpritColor
@@ -259,6 +290,7 @@ func TopProcesses(ctx context.Context, settings topProcessesSettings) []dynamotd
 		}
 		rows = append(rows, cpuRow)
 	}
+	rows = append(rows, current.ioRow...)
 	if showMemory {
 		usageColor := func(s processSample) color.Attribute {
 			if memoryErr != nil {
@@ -276,17 +308,28 @@ func TopProcesses(ctx context.Context, settings topProcessesSettings) []dynamotd
 	return rows
 }
 
-// getBusyColor returns the color for how busy all the CPU cores together are, neutral if it can't be measured.
-func getBusyColor(ctx context.Context, thresholds dynamotd.Thresholds) color.Attribute {
+func measureCPUShares(ctx context.Context) (cpuShares, error) {
 	before, after, err := sampleCPUTimes(ctx)
 	if err != nil {
-		return dynamotd.ValueNeutralColor
+		return cpuShares{}, err
 	}
-	shares, err := cpuSharesBetween(before, after)
-	if err != nil {
-		return dynamotd.ValueNeutralColor
+	return cpuSharesBetween(before, after)
+}
+
+// topIO returns the row with the processes using the disks the most, if much time is spent waiting for the disks.
+func topIO(ctx context.Context, settings topProcessesSettings, before map[int32]ioReading, ioWait float64) []dynamotd.Row {
+	culpritColor := dynamotd.ValueNeutralColor
+	if ioWait >= settings.IO.Warning {
+		culpritColor = settings.IO.Color(ioWait)
+	} else if !settings.Always {
+		return nil
 	}
-	return shares.busyColor(thresholds)
+	samples, incomplete := sampleIO(ctx, before)
+	// it may have been only dynamotd itself, or a process that has already ended
+	if len(samples) == 0 && !incomplete && !settings.Always {
+		return nil
+	}
+	return []dynamotd.Row{topIORow(samples, incomplete, settings.Count, culpritColor)}
 }
 
 func topProcessesRow(label string, samples []processSample, count int, usageColor func(processSample) color.Attribute,

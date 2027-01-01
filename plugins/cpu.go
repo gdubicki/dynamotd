@@ -56,12 +56,14 @@ func init() {
 
 var defaultCPUUsageSettings = cpuUsageSettings{
 	Thresholds: defaultCPUBusyThresholds,
-	IOWait:     cpuTimeThresholds{Show: 5, Thresholds: dynamotd.Thresholds{Warning: 10, Critical: 25}},
+	IOWait:     cpuTimeThresholds{Show: 5, Thresholds: defaultIOWaitThresholds},
 	Steal:      cpuTimeThresholds{Show: 2, Thresholds: dynamotd.Thresholds{Warning: 5, Critical: 15}},
 }
 
 // dynamotd's own CPU time is counted as idle, so on a slow CPU it may never be 100%
 var defaultCPUBusyThresholds = dynamotd.Thresholds{Warning: 85, Critical: 95}
+
+var defaultIOWaitThresholds = dynamotd.Thresholds{Warning: 10, Critical: 25}
 
 // the load is high when the 1 minute load average per CPU core reaches this
 const highLoadPerCore = 0.9

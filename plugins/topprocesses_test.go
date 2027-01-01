@@ -18,16 +18,17 @@ import (
 // mockTopProcesses mocks a server with 4 cores, 16 GiB of RAM and no swap
 func mockTopProcesses(t *testing.T, loadPerCore, memoryUsedPercent float64) *bool {
 	origLoad, origSample, origCPUs, origSwapped := getLoadPerCore, sampleProcesses, getCPUCount, getSwapped
-	origMemory, origSwap := getVirtualMemory, getSwap
+	origMemory, origSwap, origIO := getVirtualMemory, getSwap, sampleIO
 	t.Cleanup(func() {
 		getLoadPerCore, sampleProcesses, getCPUCount, getSwapped = origLoad, origSample, origCPUs, origSwapped
-		getVirtualMemory, getSwap = origMemory, origSwap
+		getVirtualMemory, getSwap, sampleIO = origMemory, origSwap, origIO
 	})
 	getCPUCount = func() int { return 4 }
 	getSwapped = func(int32) uint64 { return 0 }
 	getSwap = func(context.Context) (*mem.SwapMemoryStat, error) { return &mem.SwapMemoryStat{}, nil }
 	mockFreeMemory(uint64((100 - memoryUsedPercent) / 100 * (16 << 30)))
 	mockCPUTimes(t, true, cpu.TimesStat{}, cpu.TimesStat{Idle: 100})
+	sampleIO = func(context.Context, map[int32]ioReading) ([]ioSample, bool) { return nil, false }
 
 	measuredCPU := new(bool)
 	getLoadPerCore = func(context.Context) (float64, error) { return loadPerCore, nil }
@@ -122,7 +123,7 @@ func TestTopProcessesAlwaysShown(t *testing.T) {
 
 	rows := TopProcesses(context.Background(), alwaysShownSettings())
 
-	require.Equal(t, []string{"Top CPU", "Top RAM"}, labels(rows))
+	require.Equal(t, []string{"Top CPU", "Top I/O", "Top RAM"}, labels(rows))
 	for _, row := range rows {
 		assert.Empty(t, colored(row, dynamotd.ValueWarningColor))
 		assert.Empty(t, colored(row, dynamotd.ValueCriticalColor))
@@ -155,7 +156,7 @@ func TestTopCPUColors(t *testing.T) {
 
 			rows := TopProcesses(context.Background(), alwaysShownSettings())
 
-			require.Len(t, rows, 2)
+			require.Len(t, rows, 3)
 			assert.Equal(t, tt.warnings, colored(rows[0], dynamotd.ValueWarningColor))
 			assert.Equal(t, tt.errors, colored(rows[0], dynamotd.ValueCriticalColor))
 		})
@@ -189,10 +190,10 @@ func TestTopRAMColors(t *testing.T) {
 
 			rows := TopProcesses(context.Background(), alwaysShownSettings())
 
-			require.Len(t, rows, 2)
-			assert.Equal(t, "postgres (200) 6 GiB, java (100) 4 GiB, nginx (300) 50 MiB", rows[1].Value.String())
-			assert.Equal(t, tt.warnings, colored(rows[1], dynamotd.ValueWarningColor))
-			assert.Equal(t, tt.errors, colored(rows[1], dynamotd.ValueCriticalColor))
+			require.Len(t, rows, 3)
+			assert.Equal(t, "postgres (200) 6 GiB, java (100) 4 GiB, nginx (300) 50 MiB", rows[2].Value.String())
+			assert.Equal(t, tt.warnings, colored(rows[2], dynamotd.ValueWarningColor))
+			assert.Equal(t, tt.errors, colored(rows[2], dynamotd.ValueCriticalColor))
 		})
 	}
 }
@@ -216,9 +217,9 @@ func TestTopProcessesIdle(t *testing.T) {
 
 	rows := TopProcesses(context.Background(), alwaysShownSettings())
 
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3)
 	assert.Equal(t, "all idle", rows[0].Value.String())
-	assert.Equal(t, "init (1) 10 MiB", rows[1].Value.String())
+	assert.Equal(t, "init (1) 10 MiB", rows[2].Value.String())
 }
 
 func TestSampleProcessesWithoutOwnOnes(t *testing.T) {
@@ -242,6 +243,7 @@ func TestTopProcessesSettingsValidation(t *testing.T) {
 	assert.NoError(t, defaultTopProcessesSettings.Validate())
 	assert.ErrorContains(t, topProcessesSettings{Count: 0}.Validate(), "count must be at least 1")
 	assert.ErrorContains(t, topProcessesSettings{Count: 3, CPU: dynamotd.Thresholds{Warning: 2, Critical: 1}}.Validate(), "cpu: warning")
+	assert.ErrorContains(t, topProcessesSettings{Count: 3, IO: dynamotd.Thresholds{Warning: 2, Critical: 1}}.Validate(), "io: warning")
 	assert.ErrorContains(t, topProcessesSettings{Count: 3, OOM: dynamotd.Thresholds{Warning: 2, Critical: 1}}.Validate(), "oom: warning")
 }
 

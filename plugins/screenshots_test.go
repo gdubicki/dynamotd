@@ -33,6 +33,7 @@ type scenario struct {
 	oomKills    int
 	lastOOMKill string
 	processes   []processSample
+	io          []ioSample
 	partitions  []disk.PartitionStat
 	usages      map[string]disk.UsageStat
 	failedUnits []string
@@ -75,6 +76,8 @@ func (s scenario) apply(t *testing.T) {
 	getCPUCount = func() int { return cores }
 	getSwapped = func(int32) uint64 { return 0 }
 	sampleProcesses = func(context.Context, bool) ([]processSample, error) { return s.processes, nil }
+
+	sampleIO = func(context.Context, map[int32]ioReading) ([]ioSample, bool) { return s.io, false }
 
 	getPartitions = func(context.Context, bool) ([]disk.PartitionStat, error) { return s.partitions, nil }
 	getUsage = func(_ context.Context, path string) (*disk.UsageStat, error) {
@@ -198,15 +201,19 @@ func TestScreenshots(t *testing.T) {
 		uptime:    400*day + 3*time.Hour + 12*time.Minute,
 		load:      [3]float64{7.92, 6.41, 4.13},
 		cpuBefore: cpu.TimesStat{},
-		cpuAfter:  cpu.TimesStat{User: 88, System: 9, Idle: 3},
+		cpuAfter:  cpu.TimesStat{User: 80, System: 8, Iowait: 12},
 		memory:    mem.VirtualMemoryStat{Total: 16 * gib, Available: gib / 2},
 		swap:      mem.SwapMemoryStat{Total: 4 * gib, Used: 3*gib + gib/2, UsedPercent: 87.5},
 		oomKills:  3, lastOOMKill: "java",
 		processes: []processSample{
-			{pid: 2412, name: "java", cpuPercent: 312, rss: 9*gib + gib/2},
-			{pid: 1890, name: "postgres", cpuPercent: 48, rss: 3*gib + gib/8},
-			{pid: 30121, name: "rsync", cpuPercent: 21, rss: gib / 10},
+			{pid: 2412, name: "java", cpuPercent: 287, rss: 9*gib + gib/2},
+			{pid: 1890, name: "postgres", cpuPercent: 42, rss: 3*gib + gib/8},
+			{pid: 30121, name: "rsync", cpuPercent: 17, rss: gib / 10},
 			{pid: 811, name: "nginx", cpuPercent: 4, rss: gib / 20},
+		},
+		io: []ioSample{
+			{pid: 30121, name: "rsync", bytesPerSecond: 184.2 * 1024 * 1024},
+			{pid: 1890, name: "postgres", bytesPerSecond: 12.6 * 1024 * 1024},
 		},
 		partitions: []disk.PartitionStat{
 			{Device: "/dev/sda1", Mountpoint: "/", Fstype: "ext4"},
