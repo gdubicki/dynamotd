@@ -290,3 +290,19 @@ func TestDistroSettingsValidate(t *testing.T) {
 	_, err := dynamotd.Lookup([]dynamotd.RowConfig{{Name: "distro", Settings: settingsNodeFor(t, "warning: 10\ncritical: 30")}})
 	assert.ErrorContains(t, err, "warning threshold (10 days) is lower than the critical one (30 days)")
 }
+
+func TestEOLValueInUSDateFormat(t *testing.T) {
+	require.NoError(t, dynamotd.SetDateFormat("en_US"))
+	t.Cleanup(func() { require.NoError(t, dynamotd.SetDateFormat(dynamotd.DefaultDateFormat)) })
+
+	settings := distroSettings{Warning: 90, Critical: 0}
+	release := eolRelease{Name: "24.04", EOLFrom: "2029-05-31"}
+	value := func(today string) string {
+		date, err := time.Parse(time.DateOnly, today)
+		require.NoError(t, err)
+		return dynamotd.ToColorText(eolValue("Ubuntu", release, nil, settings, date)...).String()
+	}
+	assert.Equal(t, "Ubuntu (supported until May 31, 2029)", value("2026-10-27"))
+	assert.Equal(t, "Ubuntu - EOL in 30 days (on May 31, 2029)", value("2029-05-01"))
+	assert.Equal(t, "Ubuntu - EOL since May 31, 2029", value("2029-06-01"))
+}

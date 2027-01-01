@@ -6,6 +6,10 @@
 #   - memory:
 #       warning: 80
 #       critical: 90
+# to not ask icanhazip.com for the external IP on every login:
+#   - ip:
+#       external: false
+# to not check for the pending updates, remove the "updates" row
 # to show the output of a custom command:
 #   - command:
 #       label: Containers
@@ -20,6 +24,7 @@ rows:
   - uptime
   - reboot
   - distro
+  - updates
   -
   - users
   -
@@ -35,3 +40,8 @@ rows:
 # rows that don't finish within this time are shown as "timed out",
 # so that f.e. a broken DNS doesn't block your login
 timeout: 1s
+
+# format of all the dates:
+#   iso - 2026-10-27 22:30:00 CET
+#   en_US - Oct 27, 2026, 10:30:00 PM CET
+date_format: iso

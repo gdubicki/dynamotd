@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 	"syscall"
 	"time"
 
+	"github.com/fatih/color"
 	"github.com/gdubicki/dynamotd/dynamotd"
 	"github.com/shirou/gopsutil/v4/cpu"
 )
 
 type cpuUsageSettings struct {
+	// thresholds for how busy all the CPU cores together are, in %, used only when the load is high,
+	// as the usage is measured too shortly to tell a short spike from a problem
+	dynamotd.Thresholds `yaml:",inline"`
 	// thresholds for the time spent waiting for I/O, in %
 	IOWait cpuTimeThresholds `yaml:"iowait"`
 	// thresholds for the time stolen by the hypervisor from this VM, in %
@@ -33,6 +38,9 @@ func (thresholds cpuTimeThresholds) Validate() error {
 }
 
 func (settings cpuUsageSettings) Validate() error {
+	if err := settings.Thresholds.Validate(); err != nil {
+		return err
+	}
 	if err := settings.IOWait.Validate(); err != nil {
 		return fmt.Errorf("iowait: %w", err)
 	}
@@ -43,11 +51,22 @@ func (settings cpuUsageSettings) Validate() error {
 }
 
 func init() {
-	dynamotd.Register(cpuUsageLabel, cpuUsageSettings{
-		IOWait: cpuTimeThresholds{Show: 5, Thresholds: dynamotd.Thresholds{Warning: 10, Critical: 25}},
-		Steal:  cpuTimeThresholds{Show: 2, Thresholds: dynamotd.Thresholds{Warning: 5, Critical: 15}},
-	}, CPUUsage, "cpu")
+	dynamotd.Register(cpuUsageLabel, defaultCPUUsageSettings, CPUUsage, "cpu")
 }
+
+var defaultCPUUsageSettings = cpuUsageSettings{
+	Thresholds: defaultCPUBusyThresholds,
+	IOWait:     cpuTimeThresholds{Show: 5, Thresholds: defaultIOWaitThresholds},
+	Steal:      cpuTimeThresholds{Show: 2, Thresholds: dynamotd.Thresholds{Warning: 5, Critical: 15}},
+}
+
+// dynamotd's own CPU time is counted as idle, so on a slow CPU it may never be 100%
+var defaultCPUBusyThresholds = dynamotd.Thresholds{Warning: 85, Critical: 95}
+
+var defaultIOWaitThresholds = dynamotd.Thresholds{Warning: 10, Critical: 25}
+
+// the load is high when the 1 minute load average per CPU core reaches this
+const highLoadPerCore = 0.9
 
 const cpuUsageLabel = "CPU usage"
 
@@ -119,6 +138,35 @@ func withoutOwnCPUTime(total, own cpu.TimesStat) cpu.TimesStat {
 	return total
 }
 
+// cpuShares is how the CPU time of all the cores was spent, in %
+type cpuShares struct {
+	user, system, ioWait, steal float64
+}
+
+func cpuSharesBetween(before, after cpu.TimesStat) (cpuShares, error) {
+	// these may be slightly negative, as dynamotd's own CPU time is more precise than the system's one
+	user := max((after.User+after.Nice)-(before.User+before.Nice), 0)
+	system := max((after.System+after.Irq+after.Softirq)-(before.System+before.Irq+before.Softirq), 0)
+	ioWait := after.Iowait - before.Iowait
+	steal := after.Steal - before.Steal
+	total := user + system + ioWait + steal + after.Idle - before.Idle
+	if total <= 0 {
+		return cpuShares{}, fmt.Errorf("no CPU time passed")
+	}
+	percent := func(value float64) float64 { return value / total * 100 }
+	return cpuShares{percent(user), percent(system), percent(ioWait), percent(steal)}, nil
+}
+
+// busyColor returns the color for how much of the CPU time is used, out of what the hypervisor gave to this VM.
+func (shares cpuShares) busyColor(thresholds dynamotd.Thresholds) color.Attribute {
+	available := 100 - shares.steal
+	// rounded like the shown value
+	if busy := math.Round((shares.user + shares.system) / available * 100); available > 0 && busy >= thresholds.Warning {
+		return thresholds.Color(busy)
+	}
+	return dynamotd.ValueNeutralColor
+}
+
 // CPUUsage shows how the CPU time is spent - in user space, kernel, waiting for I/O
 // or stolen by the hypervisor, as the load average alone doesn't tell that.
 func CPUUsage(ctx context.Context, settings cpuUsageSettings) []dynamotd.Row {
@@ -130,26 +178,22 @@ func CPUUsage(ctx context.Context, settings cpuUsageSettings) []dynamotd.Row {
 		return []dynamotd.Row{dynamotd.ErrorRow(cpuUsageLabel, fmt.Errorf("error getting CPU times: %w", err))}
 	}
 
-	user := (after.User + after.Nice) - (before.User + before.Nice)
-	system := (after.System + after.Irq + after.Softirq) - (before.System + before.Irq + before.Softirq)
-	ioWait := after.Iowait - before.Iowait
-	steal := after.Steal - before.Steal
-	idle := after.Idle - before.Idle
-	total := user + system + ioWait + steal + idle
-	if total <= 0 {
-		return []dynamotd.Row{dynamotd.ErrorRow(cpuUsageLabel, fmt.Errorf("no CPU time passed"))}
+	shares, err := cpuSharesBetween(before, after)
+	if err != nil {
+		return []dynamotd.Row{dynamotd.ErrorRow(cpuUsageLabel, err)}
 	}
-	// these may be slightly negative, as dynamotd's own CPU time is more precise than the system's one
-	user, system = max(user, 0), max(system, 0)
-	percent := func(value float64) float64 { return value / total * 100 }
+	busyColor := dynamotd.ValueNeutralColor
+	if loadPerCore, err := getLoadPerCore(ctx); err == nil && loadPerCore >= highLoadPerCore {
+		busyColor = shares.busyColor(settings.Thresholds)
+	}
 
 	// f.e. "25% busy (16% user, 9% kernel), 30% waiting for disk, 3% stolen by hypervisor"
 	value := []dynamotd.ColorString{
-		dynamotd.ValueNeutral(fmt.Sprintf("%.0f%%", percent(user+system))),
+		{Color: busyColor, Text: fmt.Sprintf("%.0f%%", shares.user+shares.system)},
 		dynamotd.ValueDescription(" busy ("),
-		dynamotd.ValueNeutral(fmt.Sprintf("%.0f%%", percent(user))),
+		dynamotd.ValueNeutral(fmt.Sprintf("%.0f%%", shares.user)),
 		dynamotd.ValueDescription(" user, "),
-		dynamotd.ValueNeutral(fmt.Sprintf("%.0f%%", percent(system))),
+		dynamotd.ValueNeutral(fmt.Sprintf("%.0f%%", shares.system)),
 		dynamotd.ValueDescription(" kernel)"),
 	}
 	if showIOWaitAndSteal {
@@ -158,8 +202,8 @@ func CPUUsage(ctx context.Context, settings cpuUsageSettings) []dynamotd.Row {
 			thresholds  cpuTimeThresholds
 			description string
 		}{
-			{percent(ioWait), settings.IOWait, " waiting for disk"},
-			{percent(steal), settings.Steal, " stolen by hypervisor"},
+			{shares.ioWait, settings.IOWait, " waiting for disk"},
+			{shares.steal, settings.Steal, " stolen by hypervisor"},
 		} {
 			if cpuTime.percent < cpuTime.thresholds.Show {
 				continue

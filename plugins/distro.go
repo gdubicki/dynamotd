@@ -159,6 +159,7 @@ func eolValue(name string, release eolRelease, support *extendedSupport, setting
 		return []dynamotd.ColorString{dynamotd.ValueNeutral(name)}
 	}
 
+	endDate := dynamotd.FormatDate(eol)
 	daysLeft := int(eol.Sub(time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)).Hours() / 24)
 
 	var eolColor color.Attribute
@@ -168,9 +169,9 @@ func eolValue(name string, release eolRelease, support *extendedSupport, setting
 	case daysLeft <= settings.Warning:
 		eolColor = dynamotd.ValueWarningColor
 	default:
-		supported := " (supported until " + end.date
+		supported := " (supported until " + endDate
 		if end.extendedSupport != "" {
-			supported = " (supported with " + end.extendedSupport + " until " + end.date
+			supported = " (supported with " + end.extendedSupport + " until " + endDate
 		}
 		if end.subscription != "" {
 			supported += ", end of " + end.subscription
@@ -182,12 +183,12 @@ func eolValue(name string, release eolRelease, support *extendedSupport, setting
 	var details []string
 	switch {
 	case daysLeft <= 0:
-		status = "EOL since " + end.date
+		status = "EOL since " + endDate
 	case daysLeft == 1:
 		status = "EOL tomorrow"
 	default:
 		status = fmt.Sprintf("EOL in %d days", daysLeft)
-		details = append(details, "on "+end.date)
+		details = append(details, "on "+endDate)
 	}
 	switch {
 	case end.subscription != "":

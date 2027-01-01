@@ -54,10 +54,15 @@ nfpms:
 
 checksum:
   name_template: checksums.txt
+  extra_files:
+    - glob: install.sh
 
 release:
   draft: true
   prerelease: auto
+  # released together with the binaries, so that it always supports the version that it installs
+  extra_files:
+    - glob: install.sh
 
 changelog:
   use: github-native

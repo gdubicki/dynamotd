@@ -75,6 +75,16 @@ func TestParseConfigTimeout(t *testing.T) {
 	assert.ErrorContains(t, err, "timeout must be positive")
 }
 
+func TestParseConfigDateFormat(t *testing.T) {
+	cfg, err := parseConfig([]byte("date_format: en_US\n"), "test.yaml")
+	require.NoError(t, err)
+	assert.Equal(t, "en_US", cfg.DateFormat)
+	assert.Equal(t, defaultRows, cfg.Rows)
+
+	_, err = parseConfig([]byte("date_format: en_GB\n"), "test.yaml")
+	assert.EqualError(t, err, "error in config file test.yaml: unknown date format 'en_GB' - available ones are: en_US, iso")
+}
+
 func TestParseConfigUnknownKey(t *testing.T) {
 	_, err := parseConfig([]byte("timout: 2s\n"), "test.yaml")
 	assert.ErrorContains(t, err, "field timout not found")

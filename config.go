@@ -29,6 +29,7 @@ var defaultRows = rowConfigs(
 	"uptime",
 	"reboot",
 	"distro",
+	"updates",
 	"",
 	"users",
 	"",
@@ -58,10 +59,32 @@ type config struct {
 	Path    string
 	Rows    []dynamotd.RowConfig
 	Timeout time.Duration
+	// DateFormat is the name of the format of the dates, see dynamotd.SetDateFormat
+	DateFormat string
 }
 
 func defaultConfig() config {
-	return config{Rows: defaultRows, Timeout: defaultTimeout}
+	return config{Rows: defaultRows, Timeout: defaultTimeout, DateFormat: dynamotd.DefaultDateFormat}
+}
+
+// fallbackConfig is used when there is an issue with the config file. It's the default one, but without network
+// requests, as they may have been disabled in that file.
+func fallbackConfig() config {
+	cfg := defaultConfig()
+	cfg.Rows = nil
+	for _, row := range defaultRows {
+		switch row.Name {
+		case "ip":
+			row.Settings = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{
+				{Kind: yaml.ScalarNode, Tag: "!!str", Value: "external"},
+				{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"},
+			}}
+		case "distro":
+			continue
+		}
+		cfg.Rows = append(cfg.Rows, row)
+	}
+	return cfg
 }
 
 // configPaths returns the locations of the config file, in the order they are searched.
@@ -136,8 +159,9 @@ func checkConfigFileIsSecure(path string) error {
 func parseConfig(data []byte, path string) (config, error) {
 	var raw struct {
 		// nodes, as the rows can be strings, nulls (empty lines) or maps (with settings)
-		Rows    *[]yaml.Node   `yaml:"rows"`
-		Timeout *time.Duration `yaml:"timeout"`
+		Rows       *[]yaml.Node   `yaml:"rows"`
+		Timeout    *time.Duration `yaml:"timeout"`
+		DateFormat *string        `yaml:"date_format"`
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	// report typos in the keys
@@ -154,6 +178,13 @@ func parseConfig(data []byte, path string) (config, error) {
 			return config{}, fmt.Errorf("error in config file %s: timeout must be positive", path)
 		}
 		cfg.Timeout = *raw.Timeout
+	}
+
+	if raw.DateFormat != nil {
+		if err := dynamotd.CheckDateFormat(*raw.DateFormat); err != nil {
+			return config{}, fmt.Errorf("error in config file %s: %w", path, err)
+		}
+		cfg.DateFormat = *raw.DateFormat
 	}
 
 	// nil means no "rows" key at all, so use the defaults
