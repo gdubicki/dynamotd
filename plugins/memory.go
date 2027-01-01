@@ -56,7 +56,8 @@ func Memory(ctx context.Context, settings memorySettings) []dynamotd.Row {
 	value := []dynamotd.ColorString{
 		{Color: color, Text: humanize.IBytesCustomCeil(memoryUsedBytes, 2)},
 		dynamotd.ValueDescription(" of "),
-		dynamotd.ValueNeutral(humanize.IBytesCustomCeil(memoryTotalBytes, 2)),
+		// the installed RAM is what the users know that the machine has
+		dynamotd.ValueNeutral(humanize.IBytesCustomCeil(installedMemory(memoryTotalBytes), 2)),
 		dynamotd.ValueDescription(" RAM used ("),
 		{Color: color, Text: fmt.Sprintf("%0.0f%%", percentage)},
 		dynamotd.ValueDescription(")"),
