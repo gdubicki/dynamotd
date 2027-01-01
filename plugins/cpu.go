@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"syscall"
 	"time"
 
 	"github.com/gdubicki/dynamotd/dynamotd"
@@ -75,7 +76,11 @@ var sampleCPUTimes = func(ctx context.Context) (before, after cpu.TimesStat, err
 			total.Steal += t.Steal
 			total.Idle += t.Idle
 		}
-		return total, nil
+		own, err := ownCPUTime()
+		if err != nil {
+			return cpu.TimesStat{}, err
+		}
+		return withoutOwnCPUTime(total, own), nil
 	}
 
 	if before, err = sample(); err != nil {
@@ -89,6 +94,29 @@ var sampleCPUTimes = func(ctx context.Context) (before, after cpu.TimesStat, err
 	}
 	after, err = sample()
 	return
+}
+
+// ownCPUTime returns the CPU time used by dynamotd and the commands it ran, if they have already finished.
+func ownCPUTime() (cpu.TimesStat, error) {
+	var own cpu.TimesStat
+	for _, who := range []int{syscall.RUSAGE_SELF, syscall.RUSAGE_CHILDREN} {
+		var usage syscall.Rusage
+		if err := syscall.Getrusage(who, &usage); err != nil {
+			return cpu.TimesStat{}, fmt.Errorf("error getting own CPU time: %w", err)
+		}
+		own.User += time.Duration(usage.Utime.Nano()).Seconds()
+		own.System += time.Duration(usage.Stime.Nano()).Seconds()
+	}
+	return own, nil
+}
+
+// withoutOwnCPUTime counts dynamotd's own CPU time as idle, as the other rows are generated while the CPU usage
+// is measured, and on a slow CPU that could be most of what is shown.
+func withoutOwnCPUTime(total, own cpu.TimesStat) cpu.TimesStat {
+	total.User -= own.User
+	total.System -= own.System
+	total.Idle += own.User + own.System
+	return total
 }
 
 // CPUUsage shows how the CPU time is spent - in user space, kernel, waiting for I/O
@@ -111,6 +139,8 @@ func CPUUsage(ctx context.Context, settings cpuUsageSettings) []dynamotd.Row {
 	if total <= 0 {
 		return []dynamotd.Row{dynamotd.ErrorRow(cpuUsageLabel, fmt.Errorf("no CPU time passed"))}
 	}
+	// these may be slightly negative, as dynamotd's own CPU time is more precise than the system's one
+	user, system = max(user, 0), max(system, 0)
 	percent := func(value float64) float64 { return value / total * 100 }
 
 	// f.e. "25% busy (16% user, 9% kernel), 30% waiting for disk, 3% stolen by hypervisor"

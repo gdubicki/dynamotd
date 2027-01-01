@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/gdubicki/dynamotd/dynamotd"
 	"github.com/shirou/gopsutil/v4/cpu"
@@ -65,4 +66,40 @@ func TestCPUUsageMacOS(t *testing.T) {
 
 	require.Len(t, rows, 1)
 	assert.Equal(t, "40% busy (30% user, 10% kernel)", rows[0].Value.String())
+}
+
+func TestCPUUsageWithoutOwnCPUTime(t *testing.T) {
+	// dynamotd used 12 of 20 user, and 3 of 10 system
+	before := withoutOwnCPUTime(cpu.TimesStat{User: 100, System: 50, Idle: 1000}, cpu.TimesStat{User: 1, System: 1})
+	after := withoutOwnCPUTime(cpu.TimesStat{User: 120, System: 60, Idle: 1070}, cpu.TimesStat{User: 13, System: 4})
+	mockCPUTimes(t, true, before, after)
+
+	rows := CPUUsage(context.Background(), defaultCPUUsageSettings)
+
+	require.Len(t, rows, 1)
+	assert.Equal(t, "15% busy (8% user, 7% kernel)", rows[0].Value.String())
+}
+
+func TestCPUUsageOwnCPUTimeHigherThanTotal(t *testing.T) {
+	// the system's CPU times are less precise, so they may not include all of dynamotd's own one yet
+	after := withoutOwnCPUTime(cpu.TimesStat{User: 2, System: 1, Idle: 97}, cpu.TimesStat{User: 2.5, System: 1.5})
+	mockCPUTimes(t, true, cpu.TimesStat{}, after)
+
+	rows := CPUUsage(context.Background(), defaultCPUUsageSettings)
+
+	require.Len(t, rows, 1)
+	assert.Equal(t, "0% busy (0% user, 0% kernel)", rows[0].Value.String())
+}
+
+func TestOwnCPUTime(t *testing.T) {
+	before, err := ownCPUTime()
+	require.NoError(t, err)
+
+	for start := time.Now(); time.Since(start) < 50*time.Millisecond; {
+		// keep the CPU busy
+	}
+
+	after, err := ownCPUTime()
+	require.NoError(t, err)
+	assert.Greater(t, after.User+after.System, before.User+before.System)
 }
