@@ -12,7 +12,17 @@ gh attestation verify /usr/local/bin/dynamotd --repo gdubicki/dynamotd
 ```
 Or at least compare its checksum with the `checksums.txt` file from the same release.
 
-The Linux binaries are static, so they work on any distro. Alternatively, install the `.deb` or `.rpm` package from the [latest release](https://github.com/gdubicki/dynamotd/releases/latest) - it installs the binary as `/usr/bin/dynamotd` and the example config as `/etc/dynamotd.yaml`.
+The Linux binaries are static, so they work on any distro.
+
+Alternatively, download the package for your arch from the [latest release](https://github.com/gdubicki/dynamotd/releases/latest) and install it, on Debian and Ubuntu with:
+```
+sudo apt install ./dynamotd_*.deb
+```
+and on Fedora, RHEL, Rocky Linux etc. with:
+```
+sudo dnf install ./dynamotd-*.rpm
+```
+The packages install the binary as `/usr/bin/dynamotd` and the example config as `/etc/dynamotd.yaml`. They are not signed, so dnf may show a warning about it, and `rpm -i` refuses to install them on the latest Fedora. You can verify them with `gh attestation verify` too, like the binary above.
 
 2. (Optionally) Configure with `/etc/dynamotd.yaml` file, or any file passed with `-config`. See the example config in [dynamotd.yaml](../dynamotd.yaml). For a config of a single user see [Per-user config](../README.md#per-user-config).
 
