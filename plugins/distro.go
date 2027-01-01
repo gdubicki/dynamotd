@@ -365,7 +365,7 @@ func fetchEOLReleasesReal(ctx context.Context, product string) ([]eolRelease, er
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "dynamotd")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := doGet(req)
 	if err != nil {
 		return nil, describeHTTPError(err)
 	}
