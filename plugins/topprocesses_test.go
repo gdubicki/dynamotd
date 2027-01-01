@@ -43,22 +43,22 @@ func mockTopProcesses(t *testing.T, loadPerCore, memoryUsedPercent float64) *boo
 	return measuredCPU
 }
 
-// shown only when there are problems
-func onlyProblemsSettings() topProcessesSettings {
+func alwaysShownSettings() topProcessesSettings {
 	settings := defaultTopProcessesSettings
-	settings.Always = false
+	settings.Always = true
 	return settings
 }
 
 func TestTopProcessesNotShownWhenAllIsWell(t *testing.T) {
 	mockTopProcesses(t, 0.5, 50)
-	assert.Empty(t, TopProcesses(context.Background(), onlyProblemsSettings()))
+	assert.Empty(t, TopProcesses(context.Background(), defaultTopProcessesSettings))
 }
 
 func TestTopProcessesHighLoad(t *testing.T) {
 	measuredCPU := mockTopProcesses(t, 1.5, 50)
+	mockCPUTimes(t, true, cpu.TimesStat{}, cpu.TimesStat{User: 90, Idle: 10})
 
-	rows := TopProcesses(context.Background(), onlyProblemsSettings())
+	rows := TopProcesses(context.Background(), defaultTopProcessesSettings)
 
 	require.Len(t, rows, 1)
 	assert.True(t, *measuredCPU)
@@ -66,10 +66,36 @@ func TestTopProcessesHighLoad(t *testing.T) {
 	assert.Equal(t, "java (100) 180%, postgres (200) 25%, nginx (300) 5% (of 400%)", rows[0].Value.String())
 }
 
+func TestTopProcessesNotShownWhenTheLoadIsNotCausedByCPU(t *testing.T) {
+	mockTopProcesses(t, 1.5, 50)
+	mockCPUTimes(t, true, cpu.TimesStat{}, cpu.TimesStat{User: 30, Iowait: 70})
+
+	assert.Empty(t, TopProcesses(context.Background(), defaultTopProcessesSettings))
+}
+
+func TestTopProcessesCloseToOOMBelowTheMemoryThreshold(t *testing.T) {
+	// 85% of RAM is used, but also all the swap, mostly by java
+	mockTopProcesses(t, 0.1, 85)
+	getSwap = func(context.Context) (*mem.SwapMemoryStat, error) {
+		return &mem.SwapMemoryStat{Total: 32 << 30, Used: 32 << 30}, nil
+	}
+	getSwapped = func(pid int32) uint64 {
+		if pid == 100 {
+			return 31 << 30
+		}
+		return 0
+	}
+
+	rows := TopProcesses(context.Background(), defaultTopProcessesSettings)
+
+	require.Equal(t, []string{"Top RAM"}, labels(rows))
+	assert.Equal(t, []string{"java (100) 4 GiB"}, colored(rows[0], dynamotd.ValueWarningColor))
+}
+
 func TestTopProcessesHighMemory(t *testing.T) {
 	measuredCPU := mockTopProcesses(t, 0.1, 95)
 
-	settings := onlyProblemsSettings()
+	settings := defaultTopProcessesSettings
 	settings.Count = 2
 	rows := TopProcesses(context.Background(), settings)
 
@@ -91,10 +117,10 @@ func colored(row dynamotd.Row, color color.Attribute) []string {
 	return texts
 }
 
-func TestTopProcessesShownByDefaultWithoutWarnings(t *testing.T) {
+func TestTopProcessesAlwaysShown(t *testing.T) {
 	mockTopProcesses(t, 0.5, 50)
 
-	rows := TopProcesses(context.Background(), defaultTopProcessesSettings)
+	rows := TopProcesses(context.Background(), alwaysShownSettings())
 
 	require.Equal(t, []string{"Top CPU", "Top RAM"}, labels(rows))
 	for _, row := range rows {
@@ -127,7 +153,7 @@ func TestTopCPUColors(t *testing.T) {
 			mockTopProcesses(t, tt.load, 50)
 			mockCPUTimes(t, true, cpu.TimesStat{}, tt.times)
 
-			rows := TopProcesses(context.Background(), defaultTopProcessesSettings)
+			rows := TopProcesses(context.Background(), alwaysShownSettings())
 
 			require.Len(t, rows, 2)
 			assert.Equal(t, tt.warnings, colored(rows[0], dynamotd.ValueWarningColor))
@@ -161,7 +187,7 @@ func TestTopRAMColors(t *testing.T) {
 				return 0
 			}
 
-			rows := TopProcesses(context.Background(), defaultTopProcessesSettings)
+			rows := TopProcesses(context.Background(), alwaysShownSettings())
 
 			require.Len(t, rows, 2)
 			assert.Equal(t, "postgres (200) 6 GiB, java (100) 4 GiB, nginx (300) 50 MiB", rows[1].Value.String())
@@ -188,7 +214,7 @@ func TestTopProcessesIdle(t *testing.T) {
 		return []processSample{{pid: 1, name: "init", cpuPercent: 0.4, rss: 10 << 20}}, nil
 	}
 
-	rows := TopProcesses(context.Background(), defaultTopProcessesSettings)
+	rows := TopProcesses(context.Background(), alwaysShownSettings())
 
 	require.Len(t, rows, 2)
 	assert.Equal(t, "all idle", rows[0].Value.String())
