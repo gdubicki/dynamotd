@@ -4,24 +4,31 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"os"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Tonyfilla/go-humanize"
+	"github.com/fatih/color"
 	"github.com/gdubicki/dynamotd/dynamotd"
 	"github.com/shirou/gopsutil/v4/load"
-	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/process"
 )
 
 type topProcessesSettings struct {
 	// show the top processes even if the load and memory usage are below the thresholds
 	Always bool `yaml:"always"`
-	// show the top processes by CPU usage when the 1 minute load average per CPU core reaches this
+	// the load is high when the 1 minute load average per CPU core reaches this
 	Load float64 `yaml:"load"`
-	// show the top processes by memory usage when the RAM usage reaches this, in %
+	// thresholds for how busy all the CPU cores together are, in %, used only when the load is high
+	CPU dynamotd.Thresholds `yaml:"cpu"`
+	// the memory usage is high when the RAM usage of the whole system reaches this, in %
 	Memory float64 `yaml:"memory"`
+	// thresholds for how close a process is to running out of memory, in % of the most it could use
+	OOM dynamotd.Thresholds `yaml:"oom"`
 	// how many processes to show
 	Count int `yaml:"count"`
 }
@@ -30,14 +37,32 @@ func (settings topProcessesSettings) Validate() error {
 	if settings.Count < 1 {
 		return fmt.Errorf("count must be at least 1")
 	}
+	if err := settings.CPU.Validate(); err != nil {
+		return fmt.Errorf("cpu: %w", err)
+	}
+	if err := settings.OOM.Validate(); err != nil {
+		return fmt.Errorf("oom: %w", err)
+	}
 	return nil
 }
 
 func init() {
-	dynamotd.Register(topProcessesLabel, topProcessesSettings{Load: 0.9, Memory: 90, Count: 3}, TopProcesses, "topprocesses")
+	dynamotd.Register(topProcessesLabel, defaultTopProcessesSettings, TopProcesses, "topprocesses")
+}
+
+var defaultTopProcessesSettings = topProcessesSettings{
+	Always: true,
+	Load:   highLoadPerCore,
+	CPU:    defaultCPUBusyThresholds,
+	Memory: 90,
+	OOM:    dynamotd.Thresholds{Warning: 90, Critical: 95},
+	Count:  3,
 }
 
 const topProcessesLabel = "Top processes"
+
+// a process using at least this much of all the CPU cores, in %, is likely the cause of them being busy
+const cpuCulpritShare = 25
 
 // how long to measure the CPU usage of the processes for
 const cpuSamplingTime = 250 * time.Millisecond
@@ -73,13 +98,39 @@ var getLoadPerCore = func(ctx context.Context) (float64, error) {
 	return avg.Load1 / float64(runtime.NumCPU()), nil
 }
 
-var getMemoryUsedPercent = func(ctx context.Context) (float64, error) {
-	memory, err := mem.VirtualMemoryWithContext(ctx)
+var getCPUCount = runtime.NumCPU
+
+// getSwapped returns how much of the process's memory is in swap
+var getSwapped = func(pid int32) uint64 {
+	// it's available only on Linux
+	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
 	if err != nil {
-		return 0, err
+		return 0
 	}
-	// the same as in the memory row
-	return float64(memory.Total-memory.Available) / float64(memory.Total) * 100, nil
+	return parseSwapped(string(status))
+}
+
+// parseSwapped parses the line of /proc/<pid>/status like "VmSwap:	    1024 kB"
+func parseSwapped(status string) uint64 {
+	for _, line := range strings.Split(status, "\n") {
+		if value, found := strings.CutPrefix(line, "VmSwap:"); found {
+			kib, err := strconv.ParseUint(strings.TrimSpace(strings.TrimSuffix(value, "kB")), 10, 64)
+			if err != nil {
+				return 0
+			}
+			return kib * 1024
+		}
+	}
+	return 0
+}
+
+// oomPercent returns how close a process is to running out of memory - how much it uses,
+// in % of the most it could use if it took also all the memory and swap that is still free.
+func oomPercent(used, free uint64) float64 {
+	if used == 0 {
+		return 0
+	}
+	return float64(used) / float64(used+free) * 100
 }
 
 var sampleProcesses = func(ctx context.Context, measureCPU bool) ([]processSample, error) {
@@ -113,7 +164,15 @@ var sampleProcesses = func(ctx context.Context, measureCPU bool) ([]processSampl
 	}
 
 	var samples []processSample
+	ownPid := int32(os.Getpid())
 	for _, p := range processes {
+		// skip dynamotd and the commands it runs, as they are not there normally
+		if p.Pid == ownPid {
+			continue
+		}
+		if parent, err := p.PpidWithContext(ctx); err == nil && parent == ownPid {
+			continue
+		}
 		// the processes may have ended in the meantime, or we may not have access to them
 		memoryInfo, err := p.MemoryInfoWithContext(ctx)
 		if err != nil {
@@ -134,19 +193,30 @@ var sampleProcesses = func(ctx context.Context, measureCPU bool) ([]processSampl
 	return samples, nil
 }
 
-// TopProcesses shows the processes using the most CPU when the load is high,
-// and the ones using the most memory when the RAM usage is high.
+// TopProcesses shows the processes using the most CPU and the most memory. The ones that are likely the cause
+// of all the CPU cores being busy, and the ones that are close to running out of memory, are shown as warnings
+// or critical.
 func TopProcesses(ctx context.Context, settings topProcessesSettings) []dynamotd.Row {
-	showCPU, showMemory := settings.Always, settings.Always
-	if loadPerCore, err := getLoadPerCore(ctx); err == nil && loadPerCore >= settings.Load {
-		showCPU = true
-	}
-	if memoryUsedPercent, err := getMemoryUsedPercent(ctx); err == nil && memoryUsedPercent >= settings.Memory {
-		showMemory = true
-	}
+	loadPerCore, err := getLoadPerCore(ctx)
+	highLoad := err == nil && loadPerCore >= settings.Load
+	memory, memoryErr := getVirtualMemory(ctx)
+	// the same as in the memory row
+	highMemory := memoryErr == nil && float64(memory.Total-memory.Available)/float64(memory.Total)*100 >= settings.Memory
+
+	showCPU, showMemory := settings.Always || highLoad, settings.Always || highMemory
 	if !showCPU && !showMemory {
 		return nil
 	}
+
+	// measured at the same time as the usage of the processes
+	busyColor := make(chan color.Attribute, 1)
+	go func() {
+		if !showCPU || !highLoad {
+			busyColor <- dynamotd.ValueNeutralColor
+			return
+		}
+		busyColor <- getBusyColor(ctx, settings.CPU)
+	}()
 
 	samples, err := sampleProcesses(ctx, showCPU)
 	if err != nil {
@@ -155,19 +225,57 @@ func TopProcesses(ctx context.Context, settings topProcessesSettings) []dynamotd
 
 	var rows []dynamotd.Row
 	if showCPU {
-		rows = append(rows, topProcessesRow("Top CPU", samples, settings.Count,
+		culpritColor := <-busyColor
+		usageColor := func(s processSample) color.Attribute {
+			if s.cpuPercent/float64(getCPUCount()) >= cpuCulpritShare {
+				return culpritColor
+			}
+			return dynamotd.ValueNeutralColor
+		}
+		// the ones shown as "0%" are not interesting
+		active := slices.DeleteFunc(slices.Clone(samples), func(s processSample) bool { return s.cpuPercent < 0.5 })
+		rows = append(rows, topProcessesRow("Top CPU", active, settings.Count, usageColor,
 			func(s processSample) float64 { return s.cpuPercent },
 			func(s processSample) string { return fmt.Sprintf("%.0f%%", s.cpuPercent) }))
 	}
 	if showMemory {
-		rows = append(rows, topProcessesRow("Top RAM", samples, settings.Count,
+		var free uint64
+		if memoryErr == nil {
+			free = memory.Available
+		}
+		if swap, err := getSwap(ctx); err == nil && swap.Total > swap.Used {
+			free += swap.Total - swap.Used
+		}
+		usageColor := func(s processSample) color.Attribute {
+			if memoryErr != nil {
+				return dynamotd.ValueNeutralColor
+			}
+			if percent := oomPercent(s.rss+getSwapped(s.pid), free); percent >= settings.OOM.Warning {
+				return settings.OOM.Color(percent)
+			}
+			return dynamotd.ValueNeutralColor
+		}
+		rows = append(rows, topProcessesRow("Top RAM", samples, settings.Count, usageColor,
 			func(s processSample) float64 { return float64(s.rss) },
 			func(s processSample) string { return humanize.IBytesCustomCeil(s.rss, 2) }))
 	}
 	return rows
 }
 
-func topProcessesRow(label string, samples []processSample, count int,
+// getBusyColor returns the color for how busy all the CPU cores together are, neutral if it can't be measured.
+func getBusyColor(ctx context.Context, thresholds dynamotd.Thresholds) color.Attribute {
+	before, after, err := sampleCPUTimes(ctx)
+	if err != nil {
+		return dynamotd.ValueNeutralColor
+	}
+	shares, err := cpuSharesBetween(before, after)
+	if err != nil {
+		return dynamotd.ValueNeutralColor
+	}
+	return shares.busyColor(thresholds)
+}
+
+func topProcessesRow(label string, samples []processSample, count int, usageColor func(processSample) color.Attribute,
 	usage func(processSample) float64, formatUsage func(processSample) string) dynamotd.Row {
 
 	sorted := slices.Clone(samples)
@@ -178,10 +286,16 @@ func topProcessesRow(label string, samples []processSample, count int,
 		if i > 0 {
 			value = append(value, dynamotd.ValueDescription(", "))
 		}
-		value = append(value,
-			dynamotd.ValueDescription(fmt.Sprintf("%s (%d) ", sample.name, sample.pid)),
-			dynamotd.ValueNeutral(formatUsage(sample)),
-		)
+		process, processUsage := fmt.Sprintf("%s (%d)", sample.name, sample.pid), formatUsage(sample)
+		if color := usageColor(sample); color != dynamotd.ValueNeutralColor {
+			value = append(value, dynamotd.ColorString{Color: color, Text: process + " " + processUsage})
+		} else {
+			value = append(value, dynamotd.ValueDescription(process+" "), dynamotd.ValueNeutral(processUsage))
+		}
+	}
+
+	if len(value) == 0 {
+		value = append(value, dynamotd.ValueDescription("all idle"))
 	}
 
 	return dynamotd.Row{

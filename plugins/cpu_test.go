@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fatih/color"
 	"github.com/gdubicki/dynamotd/dynamotd"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/stretchr/testify/assert"
@@ -17,11 +18,6 @@ func mockCPUTimes(t *testing.T, linux bool, before, after cpu.TimesStat) {
 
 	showIOWaitAndSteal = linux
 	sampleCPUTimes = func(context.Context) (cpu.TimesStat, cpu.TimesStat, error) { return before, after, nil }
-}
-
-var defaultCPUUsageSettings = cpuUsageSettings{
-	IOWait: cpuTimeThresholds{Show: 5, Thresholds: dynamotd.Thresholds{Warning: 10, Critical: 25}},
-	Steal:  cpuTimeThresholds{Show: 2, Thresholds: dynamotd.Thresholds{Warning: 5, Critical: 15}},
 }
 
 func TestCPUUsageLinux(t *testing.T) {
@@ -102,4 +98,29 @@ func TestOwnCPUTime(t *testing.T) {
 	after, err := ownCPUTime()
 	require.NoError(t, err)
 	assert.Greater(t, after.User+after.System, before.User+before.System)
+}
+
+func TestCPUUsageBusyColor(t *testing.T) {
+	origLoad := getLoadPerCore
+	t.Cleanup(func() { getLoadPerCore = origLoad })
+
+	for _, tt := range []struct {
+		load     float64
+		busy     float64
+		expected color.Attribute
+	}{
+		{1, 84, dynamotd.ValueNeutralColor},
+		{1, 85, dynamotd.ValueWarningColor},
+		{1, 95, dynamotd.ValueCriticalColor},
+		// just a short spike
+		{0.5, 100, dynamotd.ValueNeutralColor},
+	} {
+		getLoadPerCore = func(context.Context) (float64, error) { return tt.load, nil }
+		mockCPUTimes(t, true, cpu.TimesStat{}, cpu.TimesStat{User: tt.busy, Idle: 100 - tt.busy})
+
+		rows := CPUUsage(context.Background(), defaultCPUUsageSettings)
+
+		require.Len(t, rows, 1)
+		assert.Equal(t, tt.expected, rows[0].Value.Parts()[0].Color, "%v", tt)
+	}
 }
