@@ -21,11 +21,31 @@ func main() {
 	var flagCheck = flag.Bool("check", false, "Check the config file and exit")
 	var flagConfig = flag.String("config", "", "Path to the config file (default: first of "+strings.Join(configPaths(), ", ")+")")
 
+	flag.Usage = func() {
+		_, _ = fmt.Fprint(flag.CommandLine.Output(), `Usage:
+  dynamotd [options]              Show the MOTD
+  dynamotd install [options]      Show the MOTD on every login, see "dynamotd install -help"
+  dynamotd uninstall [options]    Stop showing it, see "dynamotd uninstall -help"
+
+Options:
+`)
+		flag.PrintDefaults()
+	}
+
 	flag.Parse()
 
 	if *flagVersion {
 		fmt.Println(version)
 		return
+	}
+
+	switch command := flag.Arg(0); command {
+	case "":
+	case "install", "uninstall":
+		exitOnError(runInstallCommand(command, flag.Args()[1:]))
+		return
+	default:
+		exitOnError(fmt.Errorf("unknown command: %s, see: dynamotd -help", command))
 	}
 
 	if *flagNoColor {
@@ -34,7 +54,11 @@ func main() {
 		color.NoColor = false
 	}
 
-	if err := run(*flagConfig, *flagCheck); err != nil {
+	exitOnError(run(*flagConfig, *flagCheck))
+}
+
+func exitOnError(err error) {
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "dynamotd: %s\n", err)
 		os.Exit(1)
 	}
