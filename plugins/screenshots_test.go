@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -116,7 +117,7 @@ func (s scenario) apply(t *testing.T) {
 
 // rows in the default order, using the real row types where they can be fed with example data,
 // and the same formatting as the real ones for the others (timestamp, FQDN, uptime, load)
-func (s scenario) rows(t *testing.T) []dynamotd.Row {
+func (s scenario) rows(t *testing.T, topProcesses topProcessesSettings) []dynamotd.Row {
 	ctx := context.Background()
 	single := func(label string, value ...dynamotd.ColorString) []dynamotd.Row {
 		return []dynamotd.Row{{Label: dynamotd.SingleColorLabel(label), Value: dynamotd.ToColorText(value...)}}
@@ -146,7 +147,7 @@ func (s scenario) rows(t *testing.T) []dynamotd.Row {
 		single(loadLabel, load(s.load[0]), dynamotd.ValueDescription(" / "), load(s.load[1]), dynamotd.ValueDescription(" / "), load(s.load[2]),
 			dynamotd.ValueDescription(" with "), dynamotd.ValueNeutral(fmt.Sprintf("%d", cores)), dynamotd.ValueDescription(" cores at "), dynamotd.ValueNeutral("3500 MHz")),
 		CPUUsage(ctx, defaultCPUUsageSettings),
-		TopProcesses(ctx, defaultTopProcessesSettings),
+		TopProcesses(ctx, topProcesses),
 		Memory(ctx, memorySettings{Thresholds: dynamotd.Thresholds{Warning: 90, Critical: 95}, Swap: dynamotd.Thresholds{Warning: 50, Critical: 80}}),
 		OOMKills(ctx, dynamotd.NoSettings{}),
 		DiskSpace(ctx, diskSpaceSettings{Thresholds: dynamotd.Thresholds{Warning: 75, Critical: 90},
@@ -235,8 +236,23 @@ func TestScreenshots(t *testing.T) {
 	require.NotEmpty(t, outDir)
 
 	allGood.apply(t)
-	printTo(t, outDir+"/all-good.ansi", allGood.rows(t))
+	printTo(t, outDir+"/all-good.ansi", allGood.rows(t, defaultTopProcessesSettings))
 
 	allProblems.apply(t)
-	printTo(t, outDir+"/all-problems.ansi", allProblems.rows(t))
+	printTo(t, outDir+"/all-problems.ansi", allProblems.rows(t, defaultTopProcessesSettings))
+
+	// only some of the rows, and shorter ones, so that they are readable also when the image is small
+	shorterTopProcesses := defaultTopProcessesSettings
+	shorterTopProcesses.Count = 2
+	rows := slices.DeleteFunc(allProblems.rows(t, shorterTopProcesses), func(row dynamotd.Row) bool {
+		return !slices.Contains([]string{rebootLabel, updatesLabel, cpuUsageLabel, topIOLabel, "Top RAM", oomKillsLabel, "Disk space (/)", failedUnitsLabel},
+			row.Label.String())
+	})
+	require.Len(t, rows, 8)
+	previewPath := outDir + "/social-preview.ansi"
+	printTo(t, previewPath, rows)
+	preview, err := os.ReadFile(previewPath)
+	require.NoError(t, err)
+	// to show that these are not all the rows
+	require.NoError(t, os.WriteFile(previewPath, append(preview, "(...)\n"...), 0o644))
 }
