@@ -114,7 +114,7 @@ func getExternalIPReal(ctx context.Context, url string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := doGet(req)
 	if err != nil {
 		return "", describeHTTPError(err)
 	}
