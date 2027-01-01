@@ -245,9 +245,14 @@ func TestScreenshots(t *testing.T) {
 	shorterTopProcesses := defaultTopProcessesSettings
 	shorterTopProcesses.Count = 2
 	rows := slices.DeleteFunc(allProblems.rows(t, shorterTopProcesses), func(row dynamotd.Row) bool {
-		return !slices.Contains([]string{updatesLabel, cpuUsageLabel, "Top CPU", topIOLabel, "Top RAM", oomKillsLabel, "Disk space (/)", failedUnitsLabel},
+		return !slices.Contains([]string{rebootLabel, updatesLabel, cpuUsageLabel, topIOLabel, "Top RAM", oomKillsLabel, "Disk space (/)", failedUnitsLabel},
 			row.Label.String())
 	})
 	require.Len(t, rows, 8)
-	printTo(t, outDir+"/social-preview.ansi", rows)
+	previewPath := outDir + "/social-preview.ansi"
+	printTo(t, previewPath, rows)
+	preview, err := os.ReadFile(previewPath)
+	require.NoError(t, err)
+	// to show that these are not all the rows
+	require.NoError(t, os.WriteFile(previewPath, append(preview, "(...)\n"...), 0o644))
 }

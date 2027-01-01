@@ -51,12 +51,13 @@ def screenshot():
 def social_preview(title, subtitle):
     """an image in the size recommended by GitHub, with a header and the lines as big as possible below it"""
     width, height, margin, header, padding = 1280, 640, 40, 180, 28
+    subtitle_size = min(32, (width - 2 * margin) / (len(subtitle) * CHAR_WIDTH / POINTSIZE))
     mvg = start(width, height, "#0A0C0F")
     for i, color in enumerate(("31", "33", "32")):
         x = margin + 20 + i * 48
         mvg += [f"fill '{COLORS[color]}'", f"circle {x},74 {x + 17},74"]
     mvg += ["fill '#FFFFFF'", "font-size 64", f"text {margin + 160},96 '{escape(title)}'",
-            f"fill '{COLORS[None]}'", "font-size 32", f"text {margin},156 '{escape(subtitle)}'",
+            f"fill '{COLORS[None]}'", f"font-size {subtitle_size:.1f}", f"text {margin},156 '{escape(subtitle)}'",
             f"fill '{BACKGROUND}'", f"roundrectangle {margin},{header + 10} {width - margin},{height - margin} 14,14"]
     box_width, box_height = width - 2 * margin - 2 * padding, height - margin - header - 10 - 2 * padding
     point_size = POINTSIZE * min(box_width / text_width, box_height / (len(lines) * LINE_HEIGHT))

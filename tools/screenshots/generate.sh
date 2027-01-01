@@ -30,4 +30,4 @@ draw() {
 draw all-good screenshot-all-good.png
 draw all-problems screenshot-all-problems.png
 # has to be uploaded manually in the repo's settings on GitHub after it changes
-draw social-preview social-preview.png "dynamotd" "Log in and see what's wrong with your server"
+draw social-preview social-preview.png "dynamotd" "MOTD for your servers that shows what you need, with semantic colors"
