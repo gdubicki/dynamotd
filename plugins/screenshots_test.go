@@ -42,6 +42,7 @@ type scenario struct {
 	osRelease   string
 	localIPs    map[string]string
 	externalIPs map[string]string
+	updates     pendingUpdates
 }
 
 const cores = 4
@@ -61,6 +62,7 @@ func (s scenario) apply(t *testing.T) {
 	getBootTime = func() (uint64, error) { return uint64(bootTime.Unix()), nil }
 	now = func() time.Time { return screenshotNow }
 	mockIPs(t, s.localIPs, s.externalIPs)
+	mockUpdates(t, s.updates, nil)
 	readKernelLog = func() ([]string, error) {
 		if s.lastOOMKill == "" {
 			return []string{"6,1,1000000,-;Linux version 6.8.0-45-generic"}, nil
@@ -70,9 +72,8 @@ func (s scenario) apply(t *testing.T) {
 	}
 
 	getLoadPerCore = func(context.Context) (float64, error) { return s.load[0] / cores, nil }
-	getMemoryUsedPercent = func(context.Context) (float64, error) {
-		return float64(s.memory.Total-s.memory.Available) / float64(s.memory.Total) * 100, nil
-	}
+	getCPUCount = func() int { return cores }
+	getSwapped = func(int32) uint64 { return 0 }
 	sampleProcesses = func(context.Context, bool) ([]processSample, error) { return s.processes, nil }
 
 	getPartitions = func(context.Context, bool) ([]disk.PartitionStat, error) { return s.partitions, nil }
@@ -127,21 +128,22 @@ func (s scenario) rows(t *testing.T) []dynamotd.Row {
 
 	var rows []dynamotd.Row
 	for _, rowRows := range [][]dynamotd.Row{
-		single(timestampLabel, dynamotd.ValueNeutral(screenshotNow.Format("2006-01-02 15:04:05 MST"))),
+		{Timestamp(dynamotd.NoSettings{})},
 		Clock(ctx, dynamotd.NoSettings{}),
 		{{}},
 		single(fqdnLabel, dynamotd.ValueNeutral("web01.example.com")),
-		Ip(ctx),
+		Ip(ctx, ipSettings{External: true}),
 		single(uptimeLabel, dynamotd.ColorString{Color: GetUptimeColor(uptimeSeconds, uptimeThresholds), Text: GetUptimeString(uptimeSeconds)}),
 		RebootRequired(ctx, dynamotd.NoSettings{}),
 		Distro(ctx, distroSettings{Warning: 90, Critical: 0}),
+		Updates(ctx, updatesSettings{}),
 		{{}},
 		Users(ctx, dynamotd.NoSettings{}),
 		{{}},
 		single(loadLabel, load(s.load[0]), dynamotd.ValueDescription(" / "), load(s.load[1]), dynamotd.ValueDescription(" / "), load(s.load[2]),
 			dynamotd.ValueDescription(" with "), dynamotd.ValueNeutral(fmt.Sprintf("%d", cores)), dynamotd.ValueDescription(" cores at "), dynamotd.ValueNeutral("3500 MHz")),
 		CPUUsage(ctx, defaultCPUUsageSettings),
-		TopProcesses(ctx, topProcessesSettings{Load: 0.9, Memory: 90, Count: 3}),
+		TopProcesses(ctx, defaultTopProcessesSettings),
 		Memory(ctx, memorySettings{Thresholds: dynamotd.Thresholds{Warning: 90, Critical: 95}, Swap: dynamotd.Thresholds{Warning: 50, Critical: 80}}),
 		OOMKills(ctx, dynamotd.NoSettings{}),
 		DiskSpace(ctx, diskSpaceSettings{Thresholds: dynamotd.Thresholds{Warning: 75, Critical: 90},
@@ -171,44 +173,46 @@ func TestScreenshots(t *testing.T) {
 	day := 24 * time.Hour
 
 	allGood := scenario{
-		uptime:      12*day + 7*time.Hour + 41*time.Minute,
-		load:        [3]float64{0.42, 0.38, 0.35},
-		cpuBefore:   cpu.TimesStat{},
-		cpuAfter:    cpu.TimesStat{User: 6, System: 2, Iowait: 0.4, Idle: 91.6},
-		memory:      mem.VirtualMemoryStat{Total: 16 * gib, Available: 11*gib + gib/3},
-		swap:        mem.SwapMemoryStat{Total: 4 * gib, Used: 0, UsedPercent: 0},
+		uptime:    12*day + 7*time.Hour + 41*time.Minute,
+		load:      [3]float64{0.42, 0.38, 0.35},
+		cpuBefore: cpu.TimesStat{},
+		cpuAfter:  cpu.TimesStat{User: 6, System: 2, Iowait: 0.4, Idle: 91.6},
+		memory:    mem.VirtualMemoryStat{Total: 16 * gib, Available: 11*gib + gib/3},
+		swap:      mem.SwapMemoryStat{Total: 4 * gib, Used: 0, UsedPercent: 0},
+		processes: []processSample{
+			{pid: 2412, name: "java", cpuPercent: 18, rss: 2*gib + gib/4},
+			{pid: 1890, name: "postgres", cpuPercent: 9, rss: gib + gib/2},
+			{pid: 811, name: "nginx", cpuPercent: 2, rss: gib / 20},
+		},
 		partitions:  []disk.PartitionStat{{Device: "/dev/sda1", Mountpoint: "/", Fstype: "ext4"}},
 		usages:      map[string]disk.UsageStat{"/": {Total: 100 * gib, Used: 38*gib + gib/5, UsedPercent: 38.2, InodesTotal: 1000, InodesUsedPercent: 12}},
 		clockInSync: true,
 		osRelease:   "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nID=ubuntu\nVERSION_ID=\"24.04\"\n",
-		localIPs:    map[string]string{"IPv4": "10.0.1.23"},
-		externalIPs: map[string]string{"IPv4": "203.0.113.45"},
+		localIPs:    map[string]string{"IPv4": "10.0.1.23", "IPv6": "2001:db8:1::23"},
+		externalIPs: map[string]string{"IPv4": "203.0.113.45", "IPv6": "2001:db8:1::23"},
+		updates:     pendingUpdates{Total: 4},
 	}
 
-	rebootPkgs := "linux-image-5.15.0-139-generic\nlibc6\nopenssl\nsystemd\n"
+	rebootPkgs := "linux-image-5.15.0-139-generic\nlibc6\n"
 	allProblems := scenario{
 		uptime:    400*day + 3*time.Hour + 12*time.Minute,
 		load:      [3]float64{7.92, 6.41, 4.13},
 		cpuBefore: cpu.TimesStat{},
-		cpuAfter:  cpu.TimesStat{User: 28, System: 9, Iowait: 41, Steal: 7, Idle: 15},
+		cpuAfter:  cpu.TimesStat{User: 88, System: 9, Idle: 3},
 		memory:    mem.VirtualMemoryStat{Total: 16 * gib, Available: gib / 2},
 		swap:      mem.SwapMemoryStat{Total: 4 * gib, Used: 3*gib + gib/2, UsedPercent: 87.5},
 		oomKills:  3, lastOOMKill: "java",
 		processes: []processSample{
-			{pid: 2412, name: "java", cpuPercent: 187, rss: 9*gib + gib/2},
-			{pid: 1890, name: "postgres", cpuPercent: 64, rss: 3*gib + gib/8},
-			{pid: 30121, name: "rsync", cpuPercent: 22, rss: gib / 10},
+			{pid: 2412, name: "java", cpuPercent: 312, rss: 9*gib + gib/2},
+			{pid: 1890, name: "postgres", cpuPercent: 48, rss: 3*gib + gib/8},
+			{pid: 30121, name: "rsync", cpuPercent: 21, rss: gib / 10},
 			{pid: 811, name: "nginx", cpuPercent: 4, rss: gib / 20},
 		},
 		partitions: []disk.PartitionStat{
 			{Device: "/dev/sda1", Mountpoint: "/", Fstype: "ext4"},
-			{Device: "/dev/sdb1", Mountpoint: "/var", Fstype: "xfs"},
-			{Device: "/dev/sdc1", Mountpoint: "/srv/data", Fstype: "ext4"},
 		},
 		usages: map[string]disk.UsageStat{
-			"/":         {Total: 50 * gib, Used: 41 * gib, UsedPercent: 82, InodesTotal: 1000, InodesUsedPercent: 31},
-			"/var":      {Total: 200 * gib, Used: 194 * gib, UsedPercent: 97, InodesTotal: 1000, InodesUsedPercent: 20},
-			"/srv/data": {Total: 500 * gib, Used: 61 * gib, UsedPercent: 12.2, InodesTotal: 1000, InodesUsedPercent: 96},
+			"/": {Total: 100 * gib, Used: 97 * gib, UsedPercent: 97, InodesTotal: 1000, InodesUsedPercent: 31},
 		},
 		failedUnits: []string{"nginx.service", "backup.timer"},
 		rebootPkgs:  &rebootPkgs,
@@ -217,6 +221,7 @@ func TestScreenshots(t *testing.T) {
 		users:       []string{"alice", "bob", "bob"},
 		localIPs:    map[string]string{"IPv4": "10.0.1.23", "IPv6": "2001:db8:1::23"},
 		externalIPs: map[string]string{"IPv6": "2001:db8:1::23"},
+		updates:     pendingUpdates{Total: 31, Security: 12},
 	}
 
 	outDir := os.Getenv("SCREENSHOTS_DIR")
