@@ -6,6 +6,9 @@
 #   - memory:
 #       warning: 80
 #       critical: 90
+# to not ask icanhazip.com for the external IP on every login:
+#   - ip:
+#       external: false
 # to show the output of a custom command:
 #   - command:
 #       label: Containers

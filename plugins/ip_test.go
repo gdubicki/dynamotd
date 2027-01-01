@@ -11,6 +11,8 @@ import (
 
 	"github.com/gdubicki/dynamotd/dynamotd"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 // mockIPs mocks the local and external IPs, by IP version - "" means "can't get it"
@@ -47,6 +49,13 @@ func rowsText(rows []dynamotd.Row) []string {
 		texts = append(texts, row.Label.String()+": "+row.Value.String())
 	}
 	return texts
+}
+
+// ipRowsText uses the registered row type, to test also its default settings
+func ipRowsText(t *testing.T, settings *yaml.Node) []string {
+	rowTypes, err := dynamotd.Lookup([]dynamotd.RowConfig{{Name: "ip", Settings: settings}})
+	require.NoError(t, err)
+	return rowsText(rowTypes[0].Generate(context.Background()))
 }
 
 func TestIp(t *testing.T) {
@@ -86,7 +95,32 @@ func TestIp(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mockIPs(t, tt.local, tt.external)
-			assert.Equal(t, tt.expected, rowsText(Ip(context.Background())))
+			assert.Equal(t, tt.expected, ipRowsText(t, nil))
+		})
+	}
+}
+
+func TestIpWithExternalDisabled(t *testing.T) {
+	tests := []struct {
+		name     string
+		local    map[string]string
+		expected []string
+	}{
+		{"private", map[string]string{"IPv4": "10.0.1.23", "IPv6": "fd00::23"}, []string{"IPv4: 10.0.1.23", "IPv6: fd00::23"}},
+		{"public", map[string]string{"IPv4": "203.0.113.45", "IPv6": "2001:db8::1"}, []string{"Public IPv4: 203.0.113.45", "Public IPv6: 2001:db8::1"}},
+		{"carrier-grade NAT", map[string]string{"IPv4": "100.64.0.1"}, []string{"IPv4: 100.64.0.1"}},
+		{"just outside of carrier-grade NAT", map[string]string{"IPv4": "100.128.0.1"}, []string{"Public IPv4: 100.128.0.1"}},
+		{"no network", nil, []string{"IPv4: can't get: no default route"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockIPs(t, tt.local, nil)
+			getExternalIP = func(context.Context, string) (string, error) {
+				t.Error("the external IP was requested")
+				return "", errors.New("unexpected")
+			}
+
+			assert.Equal(t, tt.expected, ipRowsText(t, settingsNodeFor(t, "external: false")))
 		})
 	}
 }

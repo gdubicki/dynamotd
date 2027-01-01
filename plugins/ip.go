@@ -15,12 +15,15 @@ import (
 )
 
 func init() {
-	dynamotd.Register(ipLabel, dynamotd.NoSettings{}, func(ctx context.Context, _ dynamotd.NoSettings) []dynamotd.Row {
-		return Ip(ctx)
-	}, "ip")
+	dynamotd.Register(ipLabel, ipSettings{External: true}, Ip, "ip")
 }
 
 const ipLabel = "IP"
+
+type ipSettings struct {
+	// whether to get the external IP, which requires sending requests to a third party - see externalIPURL
+	External bool `yaml:"external"`
+}
 
 type ipVersion struct {
 	name string
@@ -41,13 +44,13 @@ var getExternalIP = getExternalIPReal
 
 // Ip shows the local and the external IPv4 and IPv6, or just one of them if they are the same,
 // f.e. "Public IPv4: 203.0.113.45" or "IPv4: 10.0.1.23 (external: 203.0.113.45)".
-// IPv6 is shown only if the machine has it.
-func Ip(ctx context.Context) []dynamotd.Row {
+// Getting the external ones can be disabled in the settings. IPv6 is shown only if the machine has it.
+func Ip(ctx context.Context, settings ipSettings) []dynamotd.Row {
 	rows := make([]dynamotd.Row, len(ipVersions))
 	shown := make([]bool, len(ipVersions))
 	var wg sync.WaitGroup
 	for i, version := range ipVersions {
-		wg.Go(func() { rows[i], shown[i] = ipRow(ctx, version) })
+		wg.Go(func() { rows[i], shown[i] = ipRow(ctx, version, settings) })
 	}
 	wg.Wait()
 
@@ -60,7 +63,7 @@ func Ip(ctx context.Context) []dynamotd.Row {
 	return result
 }
 
-func ipRow(ctx context.Context, version ipVersion) (dynamotd.Row, bool) {
+func ipRow(ctx context.Context, version ipVersion, settings ipSettings) (dynamotd.Row, bool) {
 	row := func(label string, value ...dynamotd.ColorString) (dynamotd.Row, bool) {
 		return dynamotd.Row{Label: dynamotd.SingleColorLabel(label), Value: dynamotd.ToColorText(value...)}, true
 	}
@@ -74,6 +77,13 @@ func ipRow(ctx context.Context, version ipVersion) (dynamotd.Row, bool) {
 		return row(version.name, ipColorString("", err))
 	}
 
+	if !settings.External {
+		if isPublicIP(net.ParseIP(localIP)) {
+			return row("Public "+version.name, ipColorString(localIP, nil))
+		}
+		return row(version.name, ipColorString(localIP, nil))
+	}
+
 	externalIP, err := getExternalIP(ctx, version.externalIPURL)
 	if err == nil && net.ParseIP(localIP).Equal(net.ParseIP(externalIP)) {
 		return row("Public "+version.name, ipColorString(localIP, nil))
@@ -84,6 +94,14 @@ func ipRow(ctx context.Context, version ipVersion) (dynamotd.Row, bool) {
 		ipColorString(externalIP, err),
 		dynamotd.ValueDescription(")"),
 	)
+}
+
+// the addresses shared by the clients of an ISP, also used by Tailscale: https://datatracker.ietf.org/doc/html/rfc6598
+var carrierGradeNAT = net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+// isPublicIP returns if the IP is from the public address space. There may still be a firewall before it.
+func isPublicIP(ip net.IP) bool {
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !carrierGradeNAT.Contains(ip)
 }
 
 func ipColorString(ip string, err error) dynamotd.ColorString {
