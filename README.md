@@ -3,6 +3,7 @@
 🚥 [MOTD](https://en.wikipedia.org/wiki/Motd_(Unix)) for your servers that shows what you need, with semantic colors
 
 [![Latest Release](https://img.shields.io/github/v/release/gdubicki/dynamotd)](https://github.com/gdubicki/dynamotd/releases/latest)
+[![Release Date](https://img.shields.io/github/release-date/gdubicki/dynamotd?display_date=published_at)](https://github.com/gdubicki/dynamotd/releases/latest)
 [![Tests](https://github.com/gdubicki/dynamotd/actions/workflows/tests.yml/badge.svg)](https://github.com/gdubicki/dynamotd/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
@@ -12,7 +13,7 @@
 
 <img src="./screenshot-all-good.png" width="760" alt="Dynamotd output on a server without problems">
 
-**Server with problems** — warnings are shown in 🟡yellow, problems in 🔴red, and some rows appear only when needed:
+**Server with problems** — warnings are shown in 🟡 yellow, problems in 🔴 red, and some rows appear only when needed:
 
 <img src="./screenshot-all-problems.png" width="885" alt="Dynamotd output on a server with multiple problems">
 
